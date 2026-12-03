@@ -14,8 +14,14 @@ jobs:
           - os: windows-latest
             platform: windows
             suffix: .exe
+          # macos-latest is Apple Silicon (arm64) only; its binary fails on
+          # Intel Macs with "bad CPU type in executable" (issue #10), so
+          # build an x86_64 one on an Intel runner as well.
           - os: macos-latest
             platform: macos
+            suffix: ''
+          - os: macos-15-intel
+            platform: macos-intel
             suffix: ''
           - os: ubuntu-latest
             platform: linux
@@ -154,13 +160,19 @@ jobs:
             | 文件 | 说明 |
             |------|------|
             | `bookget-cli-windows.exe` | Windows 命令行工具 |
-            | `bookget-cli-macos` | macOS 命令行工具 |
+            | `bookget-cli-macos` | macOS 命令行工具（Apple 芯片 M1/M2/M3/M4） |
+            | `bookget-cli-macos-intel` | macOS 命令行工具（Intel 芯片） |
             | `bookget-cli-linux` | Linux 命令行工具 |
             | `bookget-ui-windows.exe` | Windows 图形界面（双击打开浏览器） |
-            | `bookget-ui-macos` | macOS 图形界面 |
+            | `bookget-ui-macos` | macOS 图形界面（Apple 芯片） |
+            | `bookget-ui-macos-intel` | macOS 图形界面（Intel 芯片） |
             | `bookget-ui-linux` | Linux 图形界面 |
 
             > macOS / Linux 用户需先赋予执行权限：`chmod +x bookget-*`
+            >
+            > macOS 提示「无法验证开发者」时执行：`xattr -d com.apple.quarantine bookget-*`
+            >
+            > 不确定芯片类型？终端执行 `uname -m`：`arm64` 选 `-macos`，`x86_64` 选 `-macos-intel`。
 
             ### 方式二：pip install
 

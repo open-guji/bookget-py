@@ -25,13 +25,13 @@ git push origin master --tags
 
 | 步骤 | 说明 |
 |------|------|
-| **build** | 在 Windows / macOS / Linux 构建 `bookget-cli` 和 `bookget-ui` |
+| **build** | 在 Windows / macOS (arm64 + Intel) / Linux 构建 `bookget-cli` 和 `bookget-ui` |
 | **pypi** | 构建 sdist + wheel，通过 Trusted Publisher (OIDC) 发布到 PyPI |
-| **release** | 创建 GitHub Release，附带 6 个可执行文件 |
+| **release** | 创建 GitHub Release，附带 8 个可执行文件 |
 
 产物命名：
-- `bookget-cli-windows.exe` / `bookget-cli-macos` / `bookget-cli-linux`
-- `bookget-ui-windows.exe` / `bookget-ui-macos` / `bookget-ui-linux`
+- `bookget-cli-windows.exe` / `bookget-cli-macos` / `bookget-cli-macos-intel` / `bookget-cli-linux`
+- `bookget-ui-windows.exe` / `bookget-ui-macos` / `bookget-ui-macos-intel` / `bookget-ui-linux`
 
 ---
 
