@@ -76,7 +76,8 @@
 | 文件 | 说明 |
 |------|------|
 | `bookget-cli-windows.exe` | Windows 命令行工具，双击运行 |
-| `bookget-cli-macos` | macOS 命令行工具 |
+| `bookget-cli-macos` | macOS 命令行工具（Apple 芯片 M1/M2/M3/M4） |
+| `bookget-cli-macos-intel` | macOS 命令行工具（Intel 芯片） |
 | `bookget-ui-windows.exe` | Windows 图形界面，双击打开浏览器操作 |
 
 下载后可先跑一次自检，确认这份可执行文件依赖齐全：
@@ -89,9 +90,15 @@ bookget-cli selftest
 > （体积过大），所以用 exe 下载识典古籍会提示缺少浏览器。需要下载识典的，
 > 请改用下面的 pip 方式并执行 `playwright install chromium`。其余 36 个站点
 > 不受影响，exe 可直接使用。
-| `bookget-ui-macos` | macOS 图形界面 |
+| `bookget-ui-macos` | macOS 图形界面（Apple 芯片） |
+| `bookget-ui-macos-intel` | macOS 图形界面（Intel 芯片） |
 
 > macOS 用户首次运行需赋予执行权限：`chmod +x bookget-cli-macos`
+>
+> 不确定芯片类型？终端执行 `uname -m`：`arm64` 选 `-macos`，`x86_64` 选 `-macos-intel`。
+> 在 Intel Mac 上运行 `-macos` 版会报 `bad CPU type in executable`。
+>
+> 提示「无法验证开发者」时执行：`xattr -d com.apple.quarantine bookget-cli-macos*`
 
 ### 方式二：pip 安装
 
