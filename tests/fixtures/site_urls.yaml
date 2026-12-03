@@ -203,3 +203,9 @@ sites:
     urls:
       - "https://www.loc.gov/item/2006457689/"
       - "https://www.loc.gov/item/2006457689/?fo=json"
+
+  - site_id: hathitrust
+    urls:
+      - https://babel.hathitrust.org/cgi/pt?id=uc1.a0010354801
+      - https://hdl.handle.net/2027/mdp.39015066980734
+      - https://catalog.hathitrust.org/Record/001234567
