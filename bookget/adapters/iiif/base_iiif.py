@@ -315,12 +315,29 @@ class BaseIIIFAdapter(BaseSiteAdapter):
             service = body.get("service", [])
             if isinstance(service, dict):
                 service = [service]
+            # A v3 canvas may list several image services (e.g. the British
+            # Library lists ImageService2 first, then ImageService3). Prefer
+            # v3; an Image API 2 service gets "full" rather than "max".
+            chosen = None
+            for svc in service:
+                if not isinstance(svc, dict):
+                    continue
+                svc_type = svc.get("type") or svc.get("@type") or ""
+                if "ImageService3" in svc_type:
+                    chosen = svc
+                    break
+                if chosen is None:
+                    chosen = svc
             service_id = ""
-            if service:
-                service_id = service[0].get("id") or service[0].get("@id", "")
+            svc_size = size
+            if chosen:
+                service_id = chosen.get("id") or chosen.get("@id", "")
+                svc_type = chosen.get("type") or chosen.get("@type") or ""
+                if "ImageService2" in svc_type and size == "max":
+                    svc_size = "full"
 
             if service_id:
-                image_url = f"{service_id}/full/{size}/0/default.jpg"
+                image_url = f"{service_id}/full/{svc_size}/0/default.jpg"
             else:
                 image_url = body.get("id", "")
             if not image_url:
