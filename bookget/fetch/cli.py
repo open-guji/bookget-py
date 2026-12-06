@@ -97,11 +97,11 @@ async def cmd_fetch(args) -> int:
         logger.info(f"{len(todo)} 个文件本机取不到，改走 GitHub Actions（{args.repo}）")
         loop = asyncio.get_running_loop()
         gha = GhaFetcher(out_dir, repo=args.repo, ref=args.ref, batch=args.batch)
-        results += await loop.run_in_executor(None, gha.run, todo)
-
-    with open(report, "a", encoding="utf-8") as f:
-        for r in results:
-            if r.status not in ("ok", "skipped") or via == "gha":
+        remote = await loop.run_in_executor(None, gha.run, todo)
+        results += remote
+        # 本地阶段已把「被拦」写进报告；远程结果追加在后，以后出现的为准
+        with open(report, "a", encoding="utf-8") as f:
+            for r in remote:
                 f.write(r.to_json() + "\n")
     good = sum(r.good for r in results)
     bad = [r for r in results if not r.good]
