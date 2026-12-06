@@ -68,6 +68,16 @@ class HKUSTAdapter(BaseSiteAdapter):
         session = await self.get_session()
         url = f"{self.BASE}/bib/{book_id}"
         async with session.get(url) as r:
+            # 2026-09: lbezone /bib/{id} now 302s to the new CollectiveAccess
+            # site (digitalcollections.hkust.edu.hk), whose page images 403
+            # for scripted clients. The BookReader path below no longer
+            # exists there, so say so instead of "No sPath found".
+            if "digitalcollections.hkust.edu.hk" in str(r.url):
+                raise MetadataExtractionError(
+                    f"[hkust] 港科大图书馆已把古籍迁到新平台 "
+                    f"digitalcollections.hkust.edu.hk（跳转到 {r.url}），"
+                    f"旧的 BookReader 下载路径已失效，新平台的图片接口对脚本返回 403。"
+                    f"该站点暂不支持，请在浏览器中手动下载。")
             r.raise_for_status()
             return await r.text(errors="ignore")
 

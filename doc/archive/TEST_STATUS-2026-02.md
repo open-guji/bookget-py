@@ -1,3 +1,5 @@
+> **已归档（2026-12-06）**：2026-02 的手测记录，早已过时。当前测试方式见 DEVELOPER.md「测试策略」：离线 `pytest`，真连 `pytest -m live`（站点清单在 `tests/fixtures/live_urls.yaml`）。
+
 # Adapter Test Status Report
 
 ## Test Results (2026-02-07)

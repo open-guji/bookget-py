@@ -4,7 +4,9 @@
 
 ## 支持的网站
 
-共 **45** 个站点适配器（其中多数走 IIIF），覆盖 67 个域名。下表由适配器注册表自动生成，新增适配器后请重新生成。
+共 **45** 个站点适配器（其中多数走 IIIF），覆盖 69 个域名。下表各列取自适配器代码里的能力声明；新增适配器后请同步更新。
+
+部分站点会拦截数据中心 IP 或需要登录，实测可用情况见 [.claude/todo.md](.claude/todo.md) 的「不可用站点总表」。
 
 ### 中国大陆
 
@@ -28,14 +30,10 @@
 | e国宝 (e-Museum) | `emuseum.nich.go.jp` | ✓ |  |  |  |
 | 国立歴史民俗博物館 (khirin-a) | `khirin-a.rekihaku.ac.jp` | ✓ |  |  |  |
 | 龍谷大學圖書館 (Ryukoku) | `da.library.ryukoku.ac.jp` | ✓ |  |  |  |
-
 | 東京大学東洋文化研究所 漢籍善本 (U-Tokyo) | `shanben.ioc.u-tokyo.ac.jp` |  | ✓ |  |  |
-
 | 庆应义塾大学斯道文庫 漢籍 (Keio Shido) | `db2.sido.keio.ac.jp` | ✓ |  |  |  |
 | 関西大学 KU-ORCAS (Kansai) | `iiif.ku-orcas.kansai-u.ac.jp` | ✓ |  |  |  |
-
 | 米沢市立図書館 デジタルライブラリー (Yonezawa) | `library.yonezawa.yamagata.jp` | ✓ |  |  |  |
-
 | 早稲田大学図書館 古典籍 (Waseda) | `wul.waseda.ac.jp` | ✓ | ✓ |  |  |
 
 ### 港台
@@ -47,7 +45,7 @@
 | 漢籍全文資料庫 (Hanchi) | `hanchi.ihp.sinica.edu.tw` |  |  | ✓ |  |
 | 臺灣華文電子書庫 | `taiwanebook.ncl.edu.tw` | ✓ | ✓ |  |  |
 | 香港大学数字图书馆 (HKU) | `digitalrepository.lib.hku.hk` | ✓ |  |  |  |
-| 香港科技大学图书馆 (HKUST) | `lbezone.hkust.edu.hk` | ✓ |  |  |  |
+| 香港科技大学图书馆 (HKUST)（⚠️ 站点已迁移，暂不可用） | `lbezone.hkust.edu.hk` | ✓ |  |  |  |
 
 ### 欧美图书馆
 
@@ -61,7 +59,7 @@
 | 牛津大学博德利图书馆 (Bodleian) | `digital.bodleian.ox.ac.uk` | ✓ |  |  |  |
 | 剑桥大学数字图书馆 (CUDL) | `cudl.lib.cam.ac.uk` | ✓ |  |  |  |
 | 梵蒂冈宗座图书馆 (DigiVatlib) | `digi.vatlib.it` | ✓ |  |  |  |
-| 大英图书馆 (British Library) | `bl.uk` | ✓ |  |  |  |
+| 大英图书馆 (British Library) | `iiif.bl.uk` `bl.digirati.io` | ✓ |  |  |  |
 | 法国国家图书馆 (BnF Gallica) | `gallica.bnf.fr` | ✓ |  |  |  |
 | 柏林国立图书馆 (Staatsbibliothek zu Berlin) | `digital.staatsbibliothek-berlin.de` | ✓ |  |  |  |
 | 巴伐利亚州立图书馆 (BSB) | `digitale-sammlungen.de` | ✓ |  |  |  |
@@ -105,7 +103,11 @@
 | `bookget-cli-windows.exe` | Windows 命令行工具，双击运行 |
 | `bookget-cli-macos` | macOS 命令行工具（Apple 芯片 M1/M2/M3/M4） |
 | `bookget-cli-macos-intel` | macOS 命令行工具（Intel 芯片） |
+| `bookget-cli-linux` | Linux 命令行工具 |
 | `bookget-ui-windows.exe` | Windows 图形界面，双击打开浏览器操作 |
+| `bookget-ui-macos` | macOS 图形界面（Apple 芯片） |
+| `bookget-ui-macos-intel` | macOS 图形界面（Intel 芯片） |
+| `bookget-ui-linux` | Linux 图形界面 |
 
 下载后可先跑一次自检，确认这份可执行文件依赖齐全：
 
@@ -113,12 +115,10 @@
 bookget-cli selftest
 ```
 
-> **注意：识典古籍需要额外安装浏览器内核。** exe 里不包含 Playwright/Chromium
-> （体积过大），所以用 exe 下载识典古籍会提示缺少浏览器。需要下载识典的，
-> 请改用下面的 pip 方式并执行 `playwright install chromium`。其余 36 个站点
-> 不受影响，exe 可直接使用。
-| `bookget-ui-macos` | macOS 图形界面（Apple 芯片） |
-| `bookget-ui-macos-intel` | macOS 图形界面（Intel 芯片） |
+> **注意：识典古籍需要额外安装浏览器内核。** 可执行文件里不包含 Playwright/Chromium
+> （体积过大），所以用它下载识典古籍会提示缺少浏览器。需要下载识典的，
+> 请改用下面的 pip 方式并执行 `playwright install chromium`。其余站点
+> 不受影响，可执行文件可直接使用。
 
 > macOS 用户首次运行需赋予执行权限：`chmod +x bookget-cli-macos`
 >
@@ -147,6 +147,10 @@ playwright install chromium
 ### 图形界面（bookget-ui）
 
 双击运行 `bookget-ui`，自动打开浏览器，在网页中操作即可。
+
+- 「下载」页：贴入古籍网址 → 发现结构 → 勾选卷册下载
+- 「搜索书目」页：在 CText、识典古籍、维基文库、维基共享资源、台北故宫 Open Data 里按关键词搜索，
+  或按书名 + 作者精确匹配；点「下载这本」把链接带到下载页
 
 或通过命令行启动：
 
@@ -243,11 +247,11 @@ bookget expand "URL" -o ./output --node NODE_ID
 #### 搜索与匹配
 
 ```bash
-# 在指定站点搜索书名
-bookget search --site ctext --query "周易"
+# 在指定站点搜索书名（支持搜索的站：ctext / shidianguji / wikisource / wikimedia_commons / npm_taipei）
+bookget search ctext "周易"
 
 # 精确匹配书名和作者
-bookget match --site shidianguji --title "周易" --authors "孔颖达"
+bookget match shidianguji "周易" --authors "孔颖达"
 ```
 
 #### 其他命令
@@ -261,7 +265,16 @@ bookget sites --list
 
 # 检查某个网址是否支持
 bookget sites --check "URL"
+
+# 自检：确认依赖齐全
+bookget selftest
+
+# 上传到 Internet Archive（需 pip install "bookget[ia]"）
+bookget upload IDENTIFIER file1.pdf --metadata-file meta.json --dry-run
+bookget ia-check IDENTIFIER
 ```
+
+完整命令说明见 [doc/CLI_COMMANDS.md](doc/CLI_COMMANDS.md)。
 
 ### 常用选项
 

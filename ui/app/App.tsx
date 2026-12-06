@@ -1,5 +1,6 @@
 import React from 'react';
 import { DownloadDashboard } from '../src/components/DownloadDashboard';
+import { SearchPanel } from '../src/components/SearchPanel';
 import { HttpTransport } from '../src/transport/http-transport';
 import { MockTransport } from './mock-transport';
 import '../src/styles/components.css';
@@ -15,6 +16,13 @@ export const App: React.FC = () => {
   // resolves against the server process's working directory (for a
   // double-clicked exe that's wherever Explorer started it).
   const [outputDir, setOutputDir] = React.useState<string | null>(null);
+  const [tab, setTab] = React.useState<'download' | 'search'>('download');
+  const [presetUrl, setPresetUrl] = React.useState<{ url: string; key: number } | undefined>();
+
+  const pickFromSearch = React.useCallback((url: string) => {
+    setPresetUrl({ url, key: Date.now() });
+    setTab('download');
+  }, []);
 
   React.useEffect(() => {
     if (useMock) {
@@ -62,15 +70,29 @@ export const App: React.FC = () => {
 
       {/* Main content */}
       <div style={{ maxWidth: 900, margin: '0 auto', padding: '24px 16px' }}>
-        {outputDir === null ? (
-          <div style={{ fontSize: 13, color: 'var(--bdm-text-dim)' }}>加载中…</div>
-        ) : (
-          <DownloadDashboard
-            transport={transport}
-            showUrlInput={true}
-            defaultOutputDir={outputDir}
-          />
-        )}
+        <div style={{ display: 'flex', gap: 8, marginBottom: 12 }}>
+          <button className={`bdm-btn${tab === 'download' ? '' : ' secondary'}`}
+            onClick={() => setTab('download')}>下载</button>
+          <button className={`bdm-btn${tab === 'search' ? '' : ' secondary'}`}
+            onClick={() => setTab('search')} disabled={useMock}
+            title={useMock ? 'Mock 模式下不可用' : undefined}>搜索书目</button>
+        </div>
+        {/* Keep both mounted so switching tabs keeps their state. */}
+        <div style={{ display: tab === 'search' ? 'block' : 'none' }}>
+          {!useMock && <SearchPanel onPick={pickFromSearch} />}
+        </div>
+        <div style={{ display: tab === 'download' ? 'block' : 'none' }}>
+          {outputDir === null ? (
+            <div style={{ fontSize: 13, color: 'var(--bdm-text-dim)' }}>加载中…</div>
+          ) : (
+            <DownloadDashboard
+              transport={transport}
+              showUrlInput={true}
+              defaultOutputDir={outputDir}
+              presetUrl={presetUrl}
+            />
+          )}
+        </div>
       </div>
     </div>
   );

@@ -7,6 +7,7 @@ from .sse import sse_stream
 
 def setup_routes(app: web.Application):
     app.router.add_get("/api/search", handle_search)
+    app.router.add_get("/api/match", handle_match)
     app.router.add_get("/api/config", handle_config)
     app.router.add_get("/api/sites", handle_sites)
     app.router.add_get("/api/sites/check", handle_check_url)
@@ -54,6 +55,22 @@ async def handle_search(request: web.Request):
     tm = request.app["task_manager"]
     try:
         result = await tm.search(site, q, limit, offset)
+        return _json(result)
+    except Exception as e:
+        return _err(str(e), status=500)
+
+
+async def handle_match(request: web.Request):
+    """Exact title (+ optional authors) match, as `bookget match` does."""
+    site = request.rel_url.query.get("site", "")
+    title = request.rel_url.query.get("title", "")
+    if not (site and title):
+        return _err("site and title parameters required")
+    authors_raw = request.rel_url.query.get("authors", "")
+    authors = [a.strip() for a in authors_raw.replace("，", ",").split(",") if a.strip()]
+    tm = request.app["task_manager"]
+    try:
+        result = await tm.match_book(site, title, authors)
         return _json(result)
     except Exception as e:
         return _err(str(e), status=500)

@@ -4,7 +4,7 @@
 - 始终使用中文进行交流和输出
 
 ## 用途
-Bookget 是一个古籍数字资源下载与管理工具，支持从 50+ 个数字图书馆网站下载古籍的图片和文字资源，
+Bookget 是一个古籍数字资源下载与管理工具，支持从 45 个数字图书馆网站下载古籍的图片和文字资源，
 并可将处理好的古籍影印上传到 Internet Archive。全异步架构，插件式适配器设计。
 
 ## 技术栈
@@ -25,12 +25,12 @@ bookget/
 │   └── resource_manager.py  # 核心协调器，串联适配器→下载器→存储
 ├── models/
 │   └── book.py              # 数据模型 (BookMetadata, Resource, DownloadTask)
-├── adapters/                # 网站适配器 (37 个已注册，registry 自动发现)
+├── adapters/                # 网站适配器 (45 个已注册，registry 自动发现)
 │   ├── base.py              # BaseSiteAdapter 抽象基类
 │   ├── registry.py          # 适配器自动发现与注册
-│   ├── iiif/                # IIIF 站点: Harvard, NDL, Princeton, Stanford, Berkeley
-│   └── other/               # 独立站点: NLC Guji, NLC Read（读者云门户）, CText, Shidianguji, Hanchi, Wikisource, Archive.org, BnF, BL, BSB, 台湾NCL/NPM(故宮 Open Data)
-├── downloaders/             # 下载器 (ImageDownloader, IIIFImageDownloader, TextDownloader)
+│   ├── iiif/                # IIIF 站点 (base_iiif.py 处理 v2/v3): Harvard, NDL, Princeton, Stanford/Berkeley, Bodleian, Kyoto, Keio, 関西大 …
+│   └── other/               # 自定义接口站点: NLC Guji/Read, CText, 识典, 漢籍, 维基文库, Archive.org, IDP, 早稲田, RSL, LOC, TNM(瓦片), european.py(BnF/BL/BSB), 台湾 NCL/NPM …
+├── downloaders/             # 下载器 (ImageDownloader, IIIFImageDownloader, TextDownloader, tiles.py Zoomify 拼图)
 ├── storage/
 │   └── file_storage.py      # 文件存储管理，目录结构规范
 ├── text_parsers/            # 文本解析器 (CText, Shidianguji, Wikisource)
@@ -50,11 +50,12 @@ bookget/
 
 ## 实现状态
 - 核心基础设施: 完成
-- 37 个网站适配器: 完成（以 `AdapterRegistry.list_adapters()` 为准，勿手数文件）
-- 文字资源支持: 部分实现（ctext / 识典 / 维基文库 / 漢籍）
+- 45 个网站适配器（69 个域名）: 完成（以 `AdapterRegistry.list_adapters()` 为准，勿手数文件）
+- 文字资源支持: 部分实现（ctext / 识典 / 维基文库 / 漢籍 / 国图古籍）
 - IA 上传 (`upload`/`ia-patch`/`ia-check`): 完成，`internetarchive` 为可选依赖 (`pip install bookget[ia]`)
 - 批量下载 (`download` 多 URL / `--url-file` / `--retry-failed`): 完成
-- 预处理管道 / 50+ 站点扩展: 计划中
+- 归档 PDF (`bookget pdf`): 完成，见 doc/ARCHIVAL_PDF.md
+- 待办与不可用站点总表: `.claude/todo.md`
 
 ## 易踩的坑
 - **可选依赖不要静默降级**：OpenCC 曾被 cjk_match 依赖却没写进 pyproject，
@@ -74,5 +75,6 @@ bookget/
   `:` 在 Windows 上非法。落盘前过 `_safe_dirname()`。
 
 ## 开发约定
-- 测试: `pytest tests/`
+- 测试: `pytest tests/`（离线）；`pytest -m live` 真连站点
+- 发版: 见 `.claude/commands/release.md`；tag 只能由维护者本人推送
 - 代码检查: `ruff check bookget/`

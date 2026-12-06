@@ -46,24 +46,21 @@ bookget/
 ├── adapters/                # 网站适配器
 │   ├── base.py              # BaseSiteAdapter 抽象基类
 │   ├── registry.py          # 自动发现与注册
-│   ├── iiif/                # IIIF 协议站点
-│   │   ├── base_iiif.py     #   IIIF 基类 + GenericIIIFAdapter
-│   │   ├── harvard.py
-│   │   ├── ndl.py
-│   │   ├── princeton.py
-│   │   └── stanford.py      #   含 Berkeley 子类
-│   └── other/               # 独立站点
-│       ├── archive_org.py
-│       ├── ctext.py
-│       ├── european.py      #   BnF + BL + BSB
-│       ├── hanchi.py
-│       ├── nlc_guji.py
+│   ├── iiif/                # IIIF 协议站点（约 20 个，多数只需 manifest URL 模板）
+│   │   ├── base_iiif.py     #   IIIF 基类（Presentation v2/v3）+ GenericIIIFAdapter
+│   │   ├── stanford.py      #   含 Berkeley 子类
+│   │   └── …                #   harvard / ndl / princeton / bodleian / kyoto / keio …
+│   └── other/               # 自定义接口站点
+│       ├── european.py      #   BnF + BL（bl.digirati.io IIIF v3）+ BSB
 │       ├── shidianguji.py   #   使用 Playwright 浏览器自动化
 │       ├── taiwan.py        #   NCL + NPM 故宮 Open Data (IIIF; persist_raw_metadata → raw.npm_taipei.json)
-│       └── wikisource.py
+│       ├── idp.py           #   国际敦煌项目，一个适配器覆盖 7 个镜像域
+│       ├── tnm.py           #   Zoomify 瓦片拼图（downloaders/tiles.py）
+│       └── …                #   ctext / hanchi / nlc_guji / wikisource / archive_org / waseda / rsl …
 ├── downloaders/             # 下载器
 │   ├── base.py              #   ImageDownloader, TextDownloader
-│   └── iiif.py              #   IIIFImageDownloader
+│   ├── iiif.py              #   IIIFImageDownloader
+│   └── tiles.py             #   Zoomify 瓦片拼接（需 [tiles] extra 的 Pillow）
 ├── storage/
 │   └── file_storage.py      # 文件存储，目录结构管理
 ├── pdf/                     # `bookget pdf` 归档 PDF

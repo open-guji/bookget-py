@@ -100,9 +100,16 @@ class AdapterRegistry:
                 "domains": adapter.site_domains,
                 "iiif": adapter.supports_iiif,
                 "text": adapter.supports_text,
+                "search": getattr(adapter, "supports_search", False),
+                "match": cls._overrides_match(adapter),
             }
             for site_id, adapter in cls._adapters.items()
         ]
+
+    @staticmethod
+    def _overrides_match(adapter) -> bool:
+        # BaseSiteAdapter has no match_book; only some adapters define one.
+        return callable(getattr(adapter, "match_book", None))
 
     @classmethod
     def _ensure_initialized(cls):

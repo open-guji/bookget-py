@@ -48,6 +48,16 @@ class TaskManager:
         finally:
             await manager.close()
 
+    async def match_book(
+        self, site_id: str, title: str, authors: list[str] | None = None,
+    ) -> dict:
+        """Match a title (+ authors) against a site's catalog."""
+        manager = ResourceManager(self.config)
+        try:
+            return await manager.match_book(site_id, title, authors or [])
+        finally:
+            await manager.close()
+
     async def discover(
         self, url: str, output_dir: str | None, depth: int = 1, index_id: str = ""
     ) -> dict:

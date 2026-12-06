@@ -1,3 +1,5 @@
+> **已归档（2026-12-06）**：项目初期的实现计划，其中的目标表、FastAPI 架构等已与现状不符。当前结构见 DEVELOPER.md，待办见 `.claude/todo.md`。
+
 # Guji Resource Manager (古籍资源管理器)
 
 A Python service for downloading and processing ancient Chinese book (古籍) resources from 50+ digital library websites.

@@ -597,12 +597,88 @@ class TestBritishLibraryAdapter:
         with pytest.raises(ValueError):
             adapter.extract_book_id("https://www.bl.uk/")
 
+    def test_extract_book_id_new_viewer(self):
+        from bookget.adapters.other.european import BritishLibraryAdapter
+
+        adapter = BritishLibraryAdapter()
+        url = ("https://iiif.bl.uk/uv/#?manifest=https://bl.digirati.io/iiif/"
+               "ark:/81055/vdc_100104060212.0x000001")
+        assert adapter.extract_book_id(url) == "vdc_100104060212.0x000001"
+        # URL-encoded manifest parameter
+        enc = ("https://iiif.bl.uk/uv/#?manifest=https%3A%2F%2Fbl.digirati.io%2Fiiif%2F"
+               "ark%3A%2F81055%2Fvdc_100104060212.0x000001")
+        assert adapter.extract_book_id(enc) == "vdc_100104060212.0x000001"
+
+    def test_extract_book_id_manifest_url(self):
+        from bookget.adapters.other.european import BritishLibraryAdapter
+
+        adapter = BritishLibraryAdapter()
+        assert adapter.extract_book_id(
+            "https://bl.digirati.io/manifests/ark:/81055/man_10000006.0x000001"
+        ) == "man_10000006.0x000001"
+
     def test_manifest_url(self):
         from bookget.adapters.other.european import BritishLibraryAdapter
 
         adapter = BritishLibraryAdapter()
-        url = adapter.get_manifest_url("or_8210_p2")
-        assert url == "https://api.bl.uk/metadata/iiif/or_8210_p2/manifest.json"
+        assert adapter.get_manifest_url("vdc_100104060212.0x000001") == (
+            "https://bl.digirati.io/iiif/ark:/81055/vdc_100104060212.0x000001")
+        assert adapter.get_manifest_url("man_10000006.0x000001") == (
+            "https://bl.digirati.io/manifests/ark:/81055/man_10000006.0x000001")
+
+    @pytest.mark.asyncio
+    async def test_legacy_id_gives_actionable_error(self):
+        from bookget.adapters.other.european import BritishLibraryAdapter
+        from bookget.exceptions import MetadataExtractionError
+
+        adapter = BritishLibraryAdapter()
+        with pytest.raises(MetadataExtractionError, match="searcharchives"):
+            await adapter.get_iiif_manifest("or_8210_p2")
+
+    def test_v3_manifest_prefers_image_service3(self):
+        """BL canvases list ImageService2 first, then ImageService3."""
+        from bookget.adapters.other.european import BritishLibraryAdapter
+
+        adapter = BritishLibraryAdapter()
+        base = "https://bl.digirati.io/images"
+        manifest = {
+            "@context": "http://iiif.io/api/presentation/3/context.json",
+            "type": "Manifest",
+            "items": [{
+                "id": "c1", "type": "Canvas", "label": {"none": ["Front cover"]},
+                "items": [{"type": "AnnotationPage", "items": [{
+                    "type": "Annotation",
+                    "body": {
+                        "id": f"{base}/ark:/81055/x/full/848,1024/0/default.jpg",
+                        "type": "Image",
+                        "service": [
+                            {"id": f"{base}/ark:/81055/x", "type": "ImageService2"},
+                            {"id": f"{base}/v3/ark:/81055/x", "type": "ImageService3"},
+                        ],
+                    },
+                }]}],
+            }],
+        }
+        res = adapter._parse_manifest_images(manifest)
+        assert len(res) == 1
+        assert res[0].url.startswith(f"{base}/v3/ark:/81055/x/full/")
+
+    def test_v3_manifest_image_service2_only_uses_full(self):
+        from bookget.adapters.iiif.base_iiif import BaseIIIFAdapter
+        from bookget.adapters.other.european import BritishLibraryAdapter
+
+        adapter = BritishLibraryAdapter()
+        if adapter.iiif_size != "full":
+            pytest.skip("only meaningful with the default full size")
+        manifest = {
+            "@context": "http://iiif.io/api/presentation/3/context.json",
+            "items": [{"items": [{"items": [{"body": {
+                "type": "Image",
+                "service": [{"id": "https://x/img", "type": "ImageService2"}],
+            }}]}]}],
+        }
+        res = BaseIIIFAdapter._parse_manifest_images(adapter, manifest)
+        assert res[0].url == "https://x/img/full/full/0/default.jpg"
 
     def test_can_handle(self):
         from bookget.adapters.other.european import BritishLibraryAdapter

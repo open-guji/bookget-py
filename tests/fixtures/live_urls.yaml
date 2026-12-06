@@ -18,6 +18,14 @@ items:
     min_images: 100
     title_contains: "Bodl"
 
+  # BL rebuilt after the 2023 cyber-attack: IIIF v3 manifests on
+  # bl.digirati.io (2026-12-06). Not reachable from the cloud sandbox;
+  # manifest confirmed via an external fetch (Add MS 74236, 48+ canvases).
+  - site_id: british_library
+    url: "https://iiif.bl.uk/uv/#?manifest=https://bl.digirati.io/iiif/ark:/81055/vdc_100104060212.0x000001"
+    kind: images
+    min_images: 40
+
   - site_id: vatican
     url: "https://digi.vatlib.it/view/MSS_Vat.lat.3773"
     kind: images

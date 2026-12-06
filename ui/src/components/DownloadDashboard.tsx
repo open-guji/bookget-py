@@ -1,4 +1,4 @@
-import React, { useState, useCallback } from 'react';
+import React, { useState, useCallback, useEffect } from 'react';
 import type { ManifestData, SiteInfo } from '../types';
 import type { TransportAdapter } from '../transport/types';
 import { useDownloadManager } from '../hooks/useDownloadManager';
@@ -17,6 +17,11 @@ export interface DownloadDashboardProps {
   showUrlInput?: boolean;
   /** Callback when cancel is requested */
   onCancelTask?: (taskId: string) => void;
+  /**
+   * Put a URL into the input from outside (e.g. a search result). Change
+   * `key` to set the same URL again.
+   */
+  presetUrl?: { url: string; key: number };
 }
 
 /**
@@ -29,6 +34,7 @@ export const DownloadDashboard: React.FC<DownloadDashboardProps> = ({
   externalTasks,
   showUrlInput = true,
   onCancelTask,
+  presetUrl,
 }) => {
   const {
     manifests, activeDownloads, loading,
@@ -40,6 +46,13 @@ export const DownloadDashboard: React.FC<DownloadDashboardProps> = ({
   const [currentTaskId, setCurrentTaskId] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [siteInfo, setSiteInfo] = useState<SiteInfo | null>(null);
+
+  useEffect(() => {
+    if (presetUrl?.url) {
+      setUrl(presetUrl.url);
+      setError(null);
+    }
+  }, [presetUrl]);
 
   const handleDiscover = useCallback(async () => {
     if (!url.trim()) return;

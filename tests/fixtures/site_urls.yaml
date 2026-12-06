@@ -146,6 +146,8 @@ sites:
     urls:
       - "https://www.bl.uk/manuscripts/Viewer.aspx?ref=or_8210_p2"
       - "https://www.bl.uk/items/diamond-sutra"
+      - "https://iiif.bl.uk/uv/#?manifest=https://bl.digirati.io/iiif/ark:/81055/vdc_100104060212.0x000001"
+      - "https://bl.digirati.io/manifests/ark:/81055/man_10000006.0x000001"
 
   - site_id: bsb
     urls:

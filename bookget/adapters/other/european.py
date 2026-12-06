@@ -1,6 +1,7 @@
 # European Digital Library Adapters
 
 import re
+from urllib.parse import unquote
 
 from ..iiif.base_iiif import BaseIIIFAdapter
 from ..registry import AdapterRegistry
@@ -46,57 +47,64 @@ class BnFGallicaAdapter(BaseIIIFAdapter):
 @AdapterRegistry.register
 class BritishLibraryAdapter(BaseIIIFAdapter):
     """
-    Adapter for British Library.
-    
-    Holds important Chinese and Oriental manuscript collections.
-    
-    URL patterns:
-    - Viewer: https://www.bl.uk/manuscripts/Viewer.aspx?ref={manuscript_ref}
-    - IIIF: varies by collection
+    Adapter for the British Library.
+
+    After the 2023 cyber-attack the BL rebuilt its manuscript viewer. The old
+    api.bl.uk host is gone (NXDOMAIN) and /manuscripts/Viewer.aspx now lands
+    on a generic page. Digitised items are served as IIIF Presentation 3
+    manifests from bl.digirati.io and shown in a Universal Viewer at
+    iiif.bl.uk (checked 2026-12-06):
+
+    - Viewer:   https://iiif.bl.uk/uv/#?manifest=https://bl.digirati.io/iiif/ark:/81055/vdc_100104060212.0x000001
+    - Manifest: https://bl.digirati.io/iiif/ark:/81055/vdc_100104060212.0x000001
+    - Some items: https://bl.digirati.io/manifests/ark:/81055/man_10000006.0x000001
+
+    The book id is the ARK name (``vdc_…`` / ``man_…``); its prefix decides
+    which manifest path to use. Old ``Viewer.aspx?ref=`` shelfmarks cannot be
+    mapped to an ARK offline, so they get an actionable error.
     """
 
     site_name = "大英图书馆 (British Library)"
     site_id = "british_library"
-    site_domains = ["bl.uk", "www.bl.uk"]
+    site_domains = ["bl.uk", "www.bl.uk", "iiif.bl.uk", "bl.digirati.io"]
 
     supports_iiif = True
 
+    MANIFEST_BASE = "https://bl.digirati.io"
+    _ARK_RE = re.compile(r'ark:/81055/((?:vdc|man)_[0-9A-Za-z.]+)')
+
     def extract_book_id(self, url: str) -> str:
-        """Extract manuscript reference from BL URL."""
-        match = re.search(r'ref=([^&]+)', url)
+        """Extract the ARK name, or the legacy shelfmark for old URLs."""
+        url = unquote(url)
+        match = self._ARK_RE.search(url)
         if match:
             return match.group(1)
 
-        # Try other patterns
-        match = re.search(r'/items/([^/]+)', url)
+        # Legacy entry points (kept so old links give a clear error).
+        match = re.search(r'ref=([^&#]+)', url)
+        if match:
+            return match.group(1)
+        match = re.search(r'/items/([^/?#]+)', url)
         if match:
             return match.group(1)
 
-        raise ValueError(f"Could not extract reference from URL: {url}")
+        raise ValueError(f"Could not extract BL ARK id from URL: {url}")
 
     def get_manifest_url(self, book_id: str) -> str:
-        # BL IIIF manifests are at different locations depending on collection
-        return f"https://api.bl.uk/metadata/iiif/{book_id}/manifest.json"
+        if book_id.startswith("man_"):
+            return f"{self.MANIFEST_BASE}/manifests/ark:/81055/{book_id}"
+        return f"{self.MANIFEST_BASE}/iiif/ark:/81055/{book_id}"
 
     async def get_iiif_manifest(self, book_id: str):
-        """Fetch the manifest, or explain why this adapter cannot work.
-
-        api.bl.uk — the only host this adapter talks to — no longer exists:
-        it is NXDOMAIN at Google's public resolver as well as here (checked
-        2026-09-20), and the old /manuscripts/Viewer.aspx entry point now
-        307s to a generic collection page. Without that, every request fails
-        as a bare DNS error, which reads like a local network problem.
-        """
-        try:
-            return await super().get_iiif_manifest(book_id)
-        except MetadataExtractionError as e:
+        if not book_id.startswith(("vdc_", "man_")):
             raise MetadataExtractionError(
-                f"[{self.site_id}] 大英图书馆的 IIIF 接口主机 api.bl.uk 已下线"
-                f"（DNS 全球 NXDOMAIN，2026-09-20 核实），旧的 "
-                f"/manuscripts/Viewer.aspx 阅览器也已跳转到通用页面。\n"
-                f"该适配器目前不可用，需按 BL 重建后的新接口重做。\n"
-                f"原始错误：{e}"
-            ) from e
+                f"[{self.site_id}] 「{book_id}」是旧版阅览器（Viewer.aspx / items）的编号。"
+                f"大英图书馆遭网络攻击后重建了阅览器，旧编号无法直接换算成新的 ARK。\n"
+                f"请在 https://searcharchives.bl.uk 找到该件，打开数字化影像，"
+                f"把浏览器地址栏里的 iiif.bl.uk/uv/#?manifest=… 链接"
+                f"（或其中 bl.digirati.io 的 manifest 链接）交给 bookget。"
+            )
+        return await super().get_iiif_manifest(book_id)
 
 
 @AdapterRegistry.register
