@@ -19,7 +19,7 @@
 - [ ] **大英图书馆**：已改用 `bl.digirati.io`，manifest 外部确认存在，图片下载未在本机真跑
 - [ ] **本机 live 验证**（沙箱 IP 被拦）：berkeley、harvard、stanford（缺一个真 druid）、
       bnf_gallica、npm_taipei、hku
-- [ ] UI：搜索 / 匹配页（后端 `search` / `match` 已就绪，5 个站支持）
+- [x] UI：搜索 / 匹配页（2026-12-06 完成，「搜索书目」标签页 + `/api/match`）
 
 ## P2 — 扩展
 

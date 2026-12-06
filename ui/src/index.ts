@@ -36,6 +36,8 @@ export { ProgressBar } from './components/ProgressBar';
 export type { ProgressBarProps } from './components/ProgressBar';
 export { DownloadDashboard } from './components/DownloadDashboard';
 export type { DownloadDashboardProps } from './components/DownloadDashboard';
+export { SearchPanel } from './components/SearchPanel';
+export type { SearchPanelProps } from './components/SearchPanel';
 
 // Hooks
 export { useDownloadManager } from './hooks/useDownloadManager';
