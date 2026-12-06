@@ -962,6 +962,9 @@ def main():
     p_download.add_argument("--concurrency", type=int, default=1,
                             help="Number of nodes to download in parallel (default 1)")
 
+    from bookget.fetch.cli import add_parser as _add_fetch_parser
+    _add_fetch_parser(subparsers)
+
     # pdf command
     p_pdf = subparsers.add_parser(
         "pdf",
@@ -1104,6 +1107,9 @@ def main():
             asyncio.run(cmd_search(args, config))
         elif args.command == "selftest":
             sys.exit(cmd_selftest(args))
+        elif args.command == "fetch":
+            from bookget.fetch.cli import cmd_fetch
+            sys.exit(asyncio.run(cmd_fetch(args)))
         elif args.command == "pdf":
             sys.exit(cmd_pdf(args))
         elif args.command == "sites":
