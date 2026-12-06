@@ -250,11 +250,203 @@ class BaseSiteAdapter(ABC):
         """Download content for a single manifest node.
 
         Override in adapters that need custom per-node download logic.
-        Default raises NotImplementedError — adapters using the new API
-        must implement this.
+
+        The default handles the flat manifest that _discover_from_legacy()
+        builds, so adapters that only implement the legacy API
+        (get_image_list / get_structured_text) still work in interactive
+        mode, the UI and ``download --incremental``. It used to raise
+        NotImplementedError, which made those paths fail outright for
+        识典 / ctext / archive.org / NLC 古籍 / 故宫 (issue #10) while
+        plain ``download`` worked fine.
+
+        Files land where plain ``download`` puts them (images/, text/), so
+        both modes can resume each other's partial downloads.
         """
+        from pathlib import Path
+
+        output_dir = Path(output_dir)
+        if node.resource_kind == ResourceKind.IMAGE or node.source_data.get("images") \
+                or node.source_data.get("image_urls"):
+            return await self._download_image_node(
+                book_id, node, output_dir / "images", progress_callback)
+        if node.resource_kind == ResourceKind.TEXT and self.supports_text:
+            return await self._download_text_node(
+                book_id, node, output_dir / "text", progress_callback)
+        if node.node_type == NodeType.ROOT and not node.children:
+            # Discovery found nothing (e.g. the metadata request failed);
+            # say that instead of blaming download_node.
+            raise RuntimeError(
+                f"{self.site_name or self.site_id}: no images or text were "
+                f"discovered for {book_id}; check the URL or network")
         raise NotImplementedError(
-            f"{self.__class__.__name__} does not implement download_node")
+            f"{self.__class__.__name__} does not implement download_node "
+            f"for node {node.id!r}")
+
+    async def _refresh_image_urls(self, book_id: str) -> Dict[str, str]:
+        """Re-list images and map filename -> fresh URL.
+
+        Manifests persist image URLs, but some sites sign them with a short
+        expiry (识典's byteimg x-signature), so a manifest reused later (or a
+        slow download) holds dead links. Fetched at most once per book per
+        adapter instance, and only after a download actually failed.
+        """
+        cache = self.__dict__.setdefault("_fresh_image_urls", {})
+        if book_id not in cache:
+            try:
+                resources = await self.get_image_list(book_id)
+            except Exception as e:
+                from ..logger import logger
+                logger.warning(f"Could not refresh image URLs for {book_id}: {e}")
+                resources = []
+            cache[book_id] = {r.get_filename(): r.url for r in resources}
+        return cache[book_id]
+
+    async def _download_image_node(
+        self,
+        book_id: str,
+        node: ManifestNode,
+        img_dir: "Path",
+        progress_callback: Callable[[int, int], None] = None,
+    ) -> ManifestNode:
+        """Download the images recorded in a legacy volume node."""
+        import asyncio
+        from ..downloaders.base import ImageDownloader
+        from ..logger import logger
+        from ..models.book import Resource, ResourceType
+
+        images = node.source_data.get("images")
+        if not images:
+            urls = node.source_data.get("image_urls", [])
+            images = [{"url": u, "filename": f"{i + 1:04d}.jpg"}
+                      for i, u in enumerate(urls)]
+        if not images:
+            logger.warning(f"[{self.site_id}] node {node.id} has no images")
+            node.status = NodeStatus.FAILED
+            return node
+
+        dl_config = getattr(self.config, "download", None)
+        min_size = getattr(dl_config, "min_image_size", 1024)
+        request_delay = getattr(dl_config, "request_delay", 0) or 0
+        downloader = ImageDownloader(dl_config)
+        headers = self.get_headers()
+        # TNM-style adapters expose a per-resource fetcher (tile stitching)
+        # instead of plainly fetchable URLs; mirror ResourceManager here.
+        fetch_one = None
+        if hasattr(type(self), "fetch_resource"):
+            candidate = getattr(self, "fetch_resource", None)
+            if callable(candidate):
+                fetch_one = candidate
+
+        node.status = NodeStatus.DOWNLOADING
+        node.total_items = len(images)
+        img_dir.mkdir(parents=True, exist_ok=True)
+        total = len(images)
+        done = 0
+
+        def make_resource(item: dict, i: int, url: str) -> Resource:
+            return Resource(
+                url=url,
+                resource_type=ResourceType.IMAGE,
+                order=i + 1,
+                page=item.get("page") or "",
+                volume=item.get("volume") or "",
+                filename=item.get("filename") or f"{i + 1:04d}.jpg",
+            )
+
+        async def fetch(resource: Resource, path) -> bool:
+            if request_delay > 0:
+                await asyncio.sleep(request_delay)
+            try:
+                if fetch_one is not None:
+                    return bool(await fetch_one(resource, path))
+                return await downloader.download_with_retry(resource, path, headers)
+            except Exception as e:
+                logger.warning(f"[{self.site_id}] failed {resource.url}: {e}")
+                return False
+
+        async def download_one(i: int, item: dict) -> bool:
+            nonlocal done
+            resource = make_resource(item, i, item.get("url", ""))
+            path = img_dir / resource.get_filename()
+            ok = path.exists() and path.stat().st_size >= min_size
+            if not ok and resource.url:
+                ok = await fetch(resource, path)
+            if not ok:
+                # Signed URLs expire: re-list once and retry with a fresh one.
+                fresh = (await self._refresh_image_urls(book_id)).get(
+                    resource.get_filename())
+                if fresh and fresh != resource.url:
+                    resource.url = fresh
+                    item["url"] = fresh
+                    ok = await fetch(resource, path)
+            if ok:
+                done += 1
+                if progress_callback:
+                    progress_callback(done, total)
+            return ok
+
+        try:
+            # Concurrency is bounded by the downloader's own semaphore.
+            await asyncio.gather(*[download_one(i, it) for i, it in enumerate(images)])
+        finally:
+            await downloader.close()
+
+        node.downloaded_items = done
+        node.failed_items = total - done
+        node.local_path = str(img_dir)
+        node.status = (NodeStatus.COMPLETED if done == total
+                       else NodeStatus.FAILED)
+        return node
+
+    async def _download_text_node(
+        self,
+        book_id: str,
+        node: ManifestNode,
+        text_dir: "Path",
+        progress_callback: Callable[[int, int], None] = None,
+    ) -> ManifestNode:
+        """Fetch the full text for a legacy text node, saved like plain download."""
+        import inspect
+        import json
+
+        node.status = NodeStatus.DOWNLOADING
+        raw_path = text_dir / f"raw.{self.site_id}.json"
+        legacy_json = text_dir / "structured.json"
+        if (raw_path.exists() and raw_path.stat().st_size > 0) or \
+                (legacy_json.exists() and legacy_json.stat().st_size > 0):
+            node.status = NodeStatus.COMPLETED
+            node.downloaded_items = node.total_items = 1
+            node.local_path = str(text_dir)
+            return node
+
+        index_id = node.source_data.get("index_id", "")
+        kwargs: Dict[str, Any] = {"index_id": index_id}
+        if "progress_callback" in inspect.signature(
+                self.get_structured_text).parameters:
+            kwargs["progress_callback"] = None
+        structured = await self.get_structured_text(book_id, **kwargs)
+
+        text_dir.mkdir(parents=True, exist_ok=True)
+        if structured:
+            raw_path.write_text(
+                json.dumps(structured.to_dict(), ensure_ascii=False, indent=2),
+                encoding="utf-8",
+            )
+        else:
+            text = await self.get_text_content(book_id)
+            if not text:
+                node.status = NodeStatus.FAILED
+                node.failed_items = 1
+                return node
+            (text_dir / "content.txt").write_text(text, encoding="utf-8")
+
+        node.downloaded_items = node.total_items = 1
+        node.failed_items = 0
+        node.local_path = str(text_dir)
+        node.status = NodeStatus.COMPLETED
+        if progress_callback:
+            progress_callback(1, 1)
+        return node
 
     async def _discover_from_legacy(
         self, book_id: str, index_id: str = "",
@@ -333,6 +525,8 @@ class BaseSiteAdapter(ABC):
                 resource_kind=ResourceKind.TEXT,
                 text_count=1,
                 total_items=1,
+                # download_node() needs it: 识典 looks text up by index_id.
+                source_data={"index_id": index_id} if index_id else {},
             )
             root.children.append(text_node)
             root.text_count = 1
