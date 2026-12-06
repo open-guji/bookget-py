@@ -37,7 +37,9 @@ git tag v$ARGUMENTS
 git push origin v$ARGUMENTS   # 只推 tag，不动分支
 ```
 
-> Claude 会话推 tag 会被拒（HTTP 403），这一步由维护者本人执行。
+> Claude 会话推 tag 会被拒（HTTP 403）。改用中转站：在 open-guji-core/ai-team 仓执行
+> `python3 process/tag.py open-guji/bookget-py <main 上提交的 40 位 sha> v$ARGUMENTS "<说明>"`
+> （需要环境变量 `CLAUDE_RELAY_TOKEN`，同 send.py）。
 
 推送 tag 后，GitHub Actions 会自动：
 1. 在 Windows、macOS（Apple 芯片 + Intel）、Linux 四个平台构建 `bookget-cli` 和 `bookget-ui`
