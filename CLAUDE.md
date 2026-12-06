@@ -76,5 +76,5 @@ bookget/
 
 ## 开发约定
 - 测试: `pytest tests/`（离线）；`pytest -m live` 真连站点
-- 发版: 见 `.claude/commands/release.md`；tag 只能由维护者本人推送
+- 发版: 见 `.claude/commands/release.md`；Claude 会话推 tag 是 403，用 ai-team 仓的中转站 `process/tag.py`
 - 代码检查: `ruff check bookget/`

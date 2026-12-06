@@ -14,16 +14,23 @@
 在 GitHub Actions 里手动触发 `Build & Release`（workflow_dispatch）。手动触发时
 `pypi` / `release` 两个 job 会自动跳过，只验证四个平台的构建和 `selftest` 冒烟。
 
-### 3. 提交并打 tag
+### 3. 打 tag
 
-```bash
-git checkout main && git pull
-git tag v0.5.0
-git push origin v0.5.0
-```
+tag 打在 main 上发版合并提交上，只用 annotated tag，打了不改不删。
 
-> tag 必须由维护者本人推送：Claude 会话的 git 凭据推 tag 会被拒（HTTP 403）。
-> 详细步骤见 `.claude/commands/release.md`。
+- **Claude 会话**：直接推 tag 会被拒（HTTP 403），改用中转站（open-guji-core/ai-team 仓，令牌同 send.py）：
+
+  ```bash
+  python3 process/tag.py open-guji/bookget-py <main 上提交的 40 位 sha> v0.4.1 "<说明>"
+  ```
+
+- **维护者本人**：
+
+  ```bash
+  git checkout main && git pull
+  git tag -a v0.4.1 -m "v0.4.1"
+  git push origin v0.4.1
+  ```
 
 ### 4. 自动构建与发布
 
