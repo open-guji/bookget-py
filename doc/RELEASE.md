@@ -4,22 +4,28 @@
 
 ### 1. 更新版本号
 
-编辑 `pyproject.toml` 中的 `version` 字段：
+同时改两处，保持一致：
 
-```toml
-version = "0.2.0"
-```
+- `pyproject.toml` 的 `version`
+- `bookget/__init__.py` 的 `__version__`
 
-### 2. 提交并打 tag
+### 2. 发 tag 前先空跑一次
+
+在 GitHub Actions 里手动触发 `Build & Release`（workflow_dispatch）。手动触发时
+`pypi` / `release` 两个 job 会自动跳过，只验证四个平台的构建和 `selftest` 冒烟。
+
+### 3. 提交并打 tag
 
 ```bash
-git add -A
-git commit -m "release: v0.2.0"
-git tag v0.2.0
-git push origin master --tags
+git checkout main && git pull
+git tag v0.5.0
+git push origin v0.5.0
 ```
 
-### 3. 自动构建与发布
+> tag 必须由维护者本人推送：Claude 会话的 git 凭据推 tag 会被拒（HTTP 403）。
+> 详细步骤见 `.claude/commands/release.md`。
+
+### 4. 自动构建与发布
 
 推送 tag 后，GitHub Actions 自动完成：
 

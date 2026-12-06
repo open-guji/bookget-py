@@ -7,21 +7,16 @@
 ### 1. 预检查
 
 - 确认当前分支是 `main`，工作区干净（无未提交的改动）
-- 确认 `pyproject.toml` 中的 `version` 字段已更新为目标版本
-- 如果版本号未更新，先修改 `pyproject.toml` 并提交
+- 确认 `pyproject.toml` 的 `version` 与 `bookget/__init__.py` 的 `__version__` 都已更新为目标版本
 
 ### 2. 更新版本号
 
-编辑 `pyproject.toml`：
-
-```toml
-version = "$ARGUMENTS"
-```
+编辑 `pyproject.toml` 的 `version = "$ARGUMENTS"` 和 `bookget/__init__.py` 的 `__version__ = "$ARGUMENTS"`。
 
 如果有改动，提交：
 
 ```bash
-git add pyproject.toml
+git add pyproject.toml bookget/__init__.py
 git commit -m "release: v$ARGUMENTS"
 ```
 
@@ -29,11 +24,11 @@ git commit -m "release: v$ARGUMENTS"
 
 tag 一旦推上去，PyPI 上传**不可撤销**（同版本号不能重传）。先手动触发一次
 验证构建链路——`pypi` / `release` 两个 job 都有 `if: startsWith(github.ref,
-'refs/tags/')` 守卫，手动触发只跑 `build`（三平台构建 + selftest 冒烟），
+'refs/tags/')` 守卫，手动触发只跑 `build`（四个平台构建 + selftest 冒烟），
 不发布任何东西：
 
 在 https://github.com/open-guji/bookget-py/actions/workflows/release.yml
-点 "Run workflow"（分支选 `main`），等三个平台全绿再进行下一步。
+点 "Run workflow"（分支选 `main`），等四个平台全绿再进行下一步。
 
 ### 4. 打 tag 并推送
 
@@ -42,10 +37,12 @@ git tag v$ARGUMENTS
 git push origin v$ARGUMENTS   # 只推 tag，不动分支
 ```
 
+> Claude 会话推 tag 会被拒（HTTP 403），这一步由维护者本人执行。
+
 推送 tag 后，GitHub Actions 会自动：
-1. 在 Windows、macOS、Linux 三个平台构建 `bookget-cli` 和 `bookget-ui`
+1. 在 Windows、macOS（Apple 芯片 + Intel）、Linux 四个平台构建 `bookget-cli` 和 `bookget-ui`
 2. 构建 sdist + wheel 并发布到 PyPI（Trusted Publisher OIDC）
-3. 创建 GitHub Release，附带 6 个可执行文件
+3. 创建 GitHub Release，附带 8 个可执行文件
 
 ### 5. 验证
 

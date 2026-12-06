@@ -1,3 +1,5 @@
+> **已归档（2026-12-06）**：2026-04 的模块化重构计划，已完成（`bookget serve`、`bookget-ui` npm 组件库、cli/ui 两个可执行文件均已落地）。
+
 # bookget 模块化重构计划
 
 ## Context

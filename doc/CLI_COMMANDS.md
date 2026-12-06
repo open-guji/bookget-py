@@ -27,6 +27,10 @@ bookget
 | `search` | 在指定站点搜索书目（关键词模糊搜索） |
 | `match` | 精确匹配书名+作者，返回可下载资源链接 |
 | `sites` | 列出或检查支持的站点 |
+| `selftest` | 自检：适配器数量与可选依赖是否齐全 |
+| `upload` | 上传文件到 Internet Archive 条目 |
+| `ia-patch` | 修改已有 IA 条目的元数据 |
+| `ia-check` | 校验已有 IA 条目的元数据 |
 | `serve` | 启动 HTTP 服务器 + Web UI |
 
 ---
@@ -316,31 +320,41 @@ bookget serve --no-open
 
 ---
 
+## selftest — 自检
+
+检查适配器是否都已注册、可选依赖（Pillow、OpenCC、Playwright、internetarchive、PyMuPDF）是否可用。
+打包的可执行文件发布前在 CI 里也会跑。
+
+```bash
+bookget selftest
+```
+
+---
+
+## upload / ia-patch / ia-check — Internet Archive
+
+需要先安装可选依赖并配置 IA 账号：`pip install "bookget[ia]"`、`ia configure`。
+默认强制古籍元数据规范（如 `page-progression=rl`），非古籍用 `--no-strict`。
+
+```bash
+# 上传（先 --dry-run 看元数据）
+bookget upload my-item-id book.pdf --metadata-file meta.json --dry-run
+bookget upload my-item-id book.pdf --metadata-file meta.json
+
+# 修改已有条目的元数据
+bookget ia-patch my-item-id --set title=周易 --dry-run
+
+# 校验已有条目的元数据
+bookget ia-check my-item-id
+```
+
+---
+
 ## 各站点功能支持一览
 
-并非所有站点都支持全部功能，具体能力如下：
-
-| 站点 | 图片 | 文字 | IIIF | PDF | 搜索 | 匹配 |
-|------|:----:|:----:|:----:|:---:|:----:|:----:|
-| Harvard (哈佛) | ✓ | — | ✓ | — | — | — |
-| NDL (日本国会图书馆) | ✓ | — | ✓ | — | — | — |
-| Princeton (普林斯顿) | ✓ | — | ✓ | — | — | — |
-| Stanford / Berkeley (斯坦福/伯克利) | ✓ | — | ✓ | — | — | — |
-| BnF / BL / BSB (法/英/德) | ✓ | — | ✓ | — | — | — |
-| 台湾 NCL (国家图书馆) | ✓ | — | ✓ | — | — | — |
-| 台湾 NPM (故宫博物院 Open Data) | ✓ | — | ✓ | ✓ (合成) | ✓ | — |
-| NLC 古籍 (中国国家图书馆) | ✓ | ✓ | — | — | — | — |
-| 识典古籍 (shidianguji) | ✓ | ✓ | — | — | — | — |
-| CText (中国哲学书电子化) | ✓ | ✓ | — | — | — | — |
-| 汉籍 (Hanchi) | — | ✓ | — | — | — | — |
-| Wikisource (维基文库) | — | ✓ | — | — | ✓ | ✓ |
-| Archive.org | ✓ | — | — | ✓ | — | — |
-| Wikimedia Commons (维基共享资源) | ✓ | — | — | — | ✓ | ✓ |
-
-**说明：**
-- `metadata` 和 `download` 命令所有站点都支持
-- `search` 和 `match` 目前 Wikisource 和 Wikimedia Commons 已实现
-- 下载内容取决于站点能力（有的只有图片，有的只有文字）
+各站点支持的功能（图片 / PDF / 文字 / 搜索）见根目录 [README.md](../README.md) 的站点表，
+也可以用 `bookget sites --list` 查看。支持 `search` 的站点：
+`ctext`、`shidianguji`、`wikisource`、`wikimedia_commons`、`npm_taipei`。
 
 ---
 
