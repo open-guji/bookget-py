@@ -25,6 +25,49 @@ sites:
       - "https://searchworks.stanford.edu/view/bb123cd4567"
       - "https://purl.stanford.edu/wd297xz1362"
 
+  - site_id: utokyo_shanben
+    urls:
+      - "https://shanben.ioc.u-tokyo.ac.jp/main_p.php?nu=A000600&order=rn_no&no=00015&tim=hb"
+      - "https://shanben.ioc.u-tokyo.ac.jp/main_p.php?nu=A000500"
+
+  - site_id: keio_sido
+    urls:
+      - "https://db2.sido.keio.ac.jp/kanseki/bib_frame?id=006754"
+      - "https://db2.sido.keio.ac.jp/kanseki/bib_image?id=006755"
+      - "https://db2.sido.keio.ac.jp/iiif/manifests/kanseki/006755/006755-001/manifest.json"
+
+  - site_id: kansai_orcas
+    urls:
+      - "https://www.iiif.ku-orcas.kansai-u.ac.jp/books/002720833"
+      - "https://www.iiif.ku-orcas.kansai-u.ac.jp/iiif/books/002720833/manifest.json"
+
+  - site_id: yonezawa
+    urls:
+      - "https://www.library.yonezawa.yamagata.jp/dg/AA001.html"
+      - "https://www.library.yonezawa.yamagata.jp/dg/AA002_view.html"
+
+  - site_id: nomfoundation
+    urls:
+      - "https://lib.nomfoundation.org/collection/1/volume/1"
+      - "https://lib.nomfoundation.org/collection/1/volume/1001/page/3"
+
+  - site_id: waseda
+    urls:
+      - "https://www.wul.waseda.ac.jp/kotenseki/html/bunko01/bunko01_01501/index.html"
+      - "https://archive.wul.waseda.ac.jp/kosho/bunko01/bunko01_01504/"
+
+  - site_id: rsl
+    urls:
+      - "https://viewer.rsl.ru/ru/rsl01000001234"
+      - "https://viewer.rsl.ru/ru/rsl01000001234?page=5"
+
+  - site_id: idp
+    urls:
+      - "http://idp.bbaw.de/database/oo_scroll_h.a4d?uid=5475972796;bst=1;recnum=69129;index=1;img=1"
+      - "http://idp.bl.uk/database/oo_scroll_h.a4d?uid=1234567890;bst=1;recnum=69129;index=1;img=1"
+      - "http://idp.nlc.cn/database/oo_loader.a4d?pm=Or.8210/S.1"
+      - "http://idp.orientalstudies.ru/database/oo_loader.a4d?pm=Dx.1"
+
   - site_id: berkeley
     urls:
       - "https://digicoll.lib.berkeley.edu/record/12345"

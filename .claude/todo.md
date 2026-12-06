@@ -30,9 +30,13 @@
 - **NLC 其余子站**：`mylib.nlc.cn`、`ouroots.nlc.cn`、`idp.nlc.cn`
   （我们只做了 `guji.nlc.cn` 与 `read.nlc.cn`）
 
-### A2. 日本（9）
+### A2. 日本（9 → 5）
+2026-09-20 新增：庆应斯道文庫、関西大 KU-ORCAS、米沢 三站已完成；
+国立公文書館改版待反推（见 B1 表）。
 早稻田 `archive.wul.waseda.ac.jp`（旧档记为 grind，需逐页探）、
-东大东文研 `shanben.ioc.u-tokyo.ac.jp`、宫内厅/庆应 `db2.sido.keio.ac.jp`、
+~~东大东文研 `shanben.ioc.u-tokyo.ac.jp`~~ **已完成 2026-09-20**（PDF-only 站，
+整册 PDF 19MB 实测通过；逐页图存在但站点不给索引，要逐页探 404，故不做）、
+宫内厅/庆应 `db2.sido.keio.ac.jp`、
 京大人文研 `kanji.zinbun.kyoto-u.ac.jp`、駒澤 `repo.komazawa-u.ac.jp`、
 关西大 `www.iiif.ku-orcas.kansai-u.ac.jp`、国立公文書館
 `www.digital.archives.go.jp`、米沢 `www.library.yonezawa.yamagata.jp`、
@@ -45,27 +49,131 @@
 俄罗斯国立图书馆 `viewer.rsl.ru`、`idp.orientalstudies.ru`
 
 ### A4. 欧美/其他（11）
-**IDP 国际敦煌项目**是个大头：上游路由 7 个镜像域
-（`idp.bl.uk` / `idp.bnf.fr` / `idp.bbaw.de` / `idp.nlc.cn` /
-`idp.korea.ac.kr` / `idp.afc.ryukoku.ac.jp` / `idp.orientalstudies.ru`），
-做一个适配器即可全覆盖，**性价比最高**。
+~~**IDP 国际敦煌项目**是个大头~~ → **已完成（2026-09-20）**：一个适配器吃下
+7 个镜像域，适配器 37 → **38**，覆盖域名 → 60。柏林镜像 live 验证通过。
+实测要点见 `bookget/adapters/other/idp.py` 的 NOTE 1——`uid` 是检索会话
+token 不是条目 id，只带 uid 会**静默返回另一件藏品**；上游 Go 版把 uid 当
+书籍 ID，照抄会下错东西。
+镜像可达性（沙箱实测）：柏林/国图 HTTP 200 可用；`idp.bl.uk` Cloudflare 403；
+`idp.orientalstudies.ru` 503；`idp.korea.ac.kr` DNS 不解析；
+其余仅 HTTP、无 HTTPS。
 其余：HathiTrust `babel.hathitrust.org`、FamilySearch（需登录）、
 史密森 `asia.si.edu` / `www.si.edu`（我们只做了 `ids.si.edu`）、
 普林斯顿 catalog 域、喃遗产 `lib.nomfoundation.org`
 
 ## B. 已知不工作 / 未验证（比加新站更该先办）
 
-- [ ] **Berkeley manifest 模板是错的**：`digicoll.lib.berkeley.edu/iiif/{id}/manifest.json`
-      返回 HTTP 202 而非 JSON，该适配器**从来没成功过**。
-      （2026-09-20 已让报错可读，但模板仍需用 chrome-mcp 抓真实 manifest 反推）
-- [ ] **17 个适配器从未做过 live 验证**（`live_urls.yaml` 只登记了 20/37）：
-      archive_org、berkeley、bnf_gallica、british_library、generic_iiif、
-      hanchi、harvard、hku、kyoto_rmda、ncl_rbook、nlc_guji、nlc_read、
-      npm_taipei、princeton、shidianguji、stanford、wikimedia_commons。
-      **发布前应逐个拿真实 URL 跑通**——本轮抽查 10 个就有 1 个真 bug
-      （Berkeley）、1 个 0 图（archive_org 需确认取图逻辑）。
-- [ ] **archive_org 返回 0 图**：需确认是样本问题还是取图逻辑问题
+- [x] ~~Berkeley manifest 模板是错的~~ **判断本身是错的**（2026-09-20 实测订正）：
+      `digicoll.lib.berkeley.edu` **整站挂在 AWS WAF 的 JS 挑战后面**，
+      任何普通 HTTP 客户端都拿 `HTTP 202 + 空体 + x-amzn-waf-action: challenge`。
+      模板对不对**无从验证**——连 record 页都进不去，不存在「抓真实 manifest 反推」
+      这条路。沙箱实测：无头 Chromium（代理 CA 已导入 NSS，TLS 正常）访问直接 **403,
+      `server: awselb/2.0`**，是 Berkeley 自己的 ELB 拒绝，非出网策略。
+      已做：base_iiif 识别挑战并明说「与 URL 是否正确无关」（覆盖 23 个 IIIF 适配器）。
+      **待决**：要么标为不支持，要么做浏览器路径——后者需要**非数据中心 IP**，
+      沙箱做不了，只能在本人机器上验证。
+- [ ] **hkust 已挂——站点整体迁移**（2026-09-20 live 测试撞出来的新问题）：
+      `lbezone.hkust.edu.hk/bib/{id}` 现在 302 跳到
+      `digitalcollections.hkust.edu.hk/Detail/objects/{id}`，新平台是
+      **CollectiveAccess**，旧的 BookReader sPath 抓取路径彻底失效。
+      已摸清的线索：Detail 页 HTML 里有 `/service.php/IIIF/manifest/ca_objects:{内部ID}`
+      （内部 ID ≠ 旧的 b 号，如 b334647 → 9200），该 manifest 是 **IIIF v3**、可取；
+      但图片 `/service.php/IIIF/representation:{id}:{n}/full/max/0/default.jpg`
+      **返回 403**（info.json 却是 200），带 Referer/Origin/UA 均无效，还缺别的凭据。
+      且该对象的 manifest 只有 Ebook/Thumb 两个 representation，**不是逐页图**。
+      → 这是**整站重写 + 认证反推**，不是改模板，需单独立项
+- [~] **live 验证补齐进度**（`live_urls.yaml` 从 20 → **25** 条，2026-09-20）
+
+      **已验证通过并登记（5 个）**：
+      archive_org（修 bug 后 173 图）、wikimedia_commons（197 图）、
+      princeton（修 bug 后 39 图）、kyoto_rmda（論語 94 图）、
+      generic_iiif（e-codices 203 图，用没有专属适配器的域验兜底路径）
+
+      **查实为「站点已死」（2 个，需重做，非本机问题）**：
+      - `british_library`：适配器唯一依赖的主机 **api.bl.uk 全球 NXDOMAIN**
+        （Google 公网 DNS 复核），旧 `/manuscripts/Viewer.aspx` 也已 307 跳走。
+        已让报错直说原因。BL 重建后的新接口在 `iiif.bl.uk`，路径待摸
+      - `hkust`：见上，整站迁到 CollectiveAccess
+
+      **本沙箱 IP 被拦，验不了（6 个，需本人在家用网络验）**：
+      berkeley（AWS WAF 挑战）、harvard（持续 429，非偶发）、
+      stanford（检索站 searchworks 被 **F5 Shape** 拦，captcha；
+      但 manifest 主机 purl.stanford.edu 可达，**只缺一个真 druid**）、
+      bnf_gallica（500/403/000 三种都撞到，基本是封 IP）、
+      hku（IIIF 主机可达但 fixture 里的 id 返回空 manifest，
+      catalog 主机连接被丢——**todo 旧记的「站点疑下线」已过时**）、
+      npm_taipei（首页 200，但 `/api/Painting/*`、`/Antique/setJsonU`
+      所有数据接口一律 500，带 cookie/referer 也一样）
+
+      **按设计不进 live（5 个）**：hanchi、nlc_guji、nlc_read、ncl_rbook、
+      shidianguji——登录态/滑块/IP 限制/Playwright，由各自专属测试覆盖
+
+      > **需要你提供真实 item URL 的**：stanford（一个 druid）、npm_taipei、
+      > hku。按本档旧教训，SPA 站从沙箱翻列表找 item 走不通，
+      > 最快路径就是直接给一条真实链接。
+- [x] **archive_org 返回 0 图 = 真 bug，已修**（2026-09-20）：代码假定每个 item 都有
+      `{identifier}_tif.zip` 和 imagecount，而 IA 现在多数扫描本只发 `_jp2.zip`、
+      派生名还常常不等于 identifier（`in.ernet.dli.2015.282` 的栈叫
+      `2015.282.Tory-Lives-...._jp2.zip`），imagecount 也常缺。改走 BookReader 的
+      JSIA 接口拿页表（自带前缀/页数/每页 URL），模板降为兜底，**取不到页改为抛错**。
+      实测 0→173、0→16，另一样本 90→90 不变；已登记 live_urls 并通过
 - [ ] **hku / cuhk 网络受限**：hku 用户与沙箱均访问不通；cuhk WAF 全拦
+
+## B1. 不可用站点总表（2026-09-20 沙箱实测，按性质分类）
+
+> 这张表的用途：**别再重复调查**。每条都是实测结论，不是推断。
+> 「沙箱受限」的几条在你本机（家用网络/大陆网络）很可能是通的，
+> 不要因为这里记了不通就把适配器删掉。
+
+### 站点自己死了（代码要重做，与网络无关）
+
+| 站点 | 症状 | 解除条件 |
+|---|---|---|
+| `british_library` | 适配器唯一依赖的 **api.bl.uk 全球 NXDOMAIN**（Google 公网 DNS 复核），旧 `/manuscripts/Viewer.aspx` 307 跳转到通用页 | 摸清 `iiif.bl.uk` 的新路径后重做；已让报错直说原因 |
+| 国立公文書館 `www.digital.archives.go.jp` | **整站改版**：上游依赖的 `DAS/meta/listPhoto` 已 **404**。新站是 SPA，`/api/search` 可用但 `keyword` 参数被忽略（hitnum 恒为全量 429 万），`/crosssearch` 表单字段是 dbid/fond/vt，条目页（如 `/item/5576305`）是服务端渲染但**不含任何影像地址**，IIIF 常见路径全 404 | 需要一条**确有影像的条目 URL**做锚点，再反推影像接口 |
+| `hkust` | 整站迁到 `digitalcollections.hkust.edu.hk`（CollectiveAccess）。manifest 入口是 `/service.php/IIIF/manifest/ca_objects:{内部ID}`（IIIF v3，可取），但图片 `representation:{id}:{n}` **403**（info.json 却 200），带 Referer/Origin/UA 均无效；且该对象只有 Ebook/Thumb 两个 representation，非逐页图 | 需反推图片 403 的凭据，可能要登录。属整站重写 |
+
+### 需要登录态（功能缺口，不是 bug）
+
+| 站点 | 症状 |
+|---|---|
+| 广州大典 `gzdd.gzlib.org.cn` | 可达；`api/Search/Detail` 元数据免登录，`api/Search/ReadBook` 页图 401 需 Bearer + fingerprint |
+| 国家哲社 `www.ncpssd.cn` | 可达，首页就有古籍列表入口；但取书接口 `/Literature/readurl` **302 跳 `/login`** |
+| 南京大学 `jsgxgj.nju.edu.cn` | 可达；取图接口 `/portal/book/view` 直接回 `{"code":10006,"message":"用户未登录"}`，且 bookId 是加密的（`getBookById` 报「解码失败」） |
+
+### 站点反爬 / 封本沙箱 IP（本机大概率可用）
+
+| 站点 | 症状 |
+|---|---|
+| `berkeley` | 整站 **AWS WAF JS 挑战**：curl 拿 `202 + 空体 + x-amzn-waf-action: challenge`；无头 Chromium（CA 已导入 NSS）被 ELB **403** |
+| `harvard` | IIIF manifest 持续 **429**，非偶发 |
+| `stanford` | 检索站 searchworks 被 **F5 Shape**（TSPD）拦 + captcha；**但 manifest 主机 purl.stanford.edu 可达**，只缺一个真 druid |
+| `bnf_gallica` | manifest 500 / 403 / 连接被丢弃三种都撞到，基本是封 IP |
+| `cuhk` | WAF 全拦（旧档已记，本轮未复验） |
+| `idp.bl.uk` | Cloudflare **403**（IDP 其余镜像正常，柏林/国图已验证可用） |
+
+### 从海外沙箱连不上（纯网络位置问题）
+
+- 大陆：天一阁 `gj.tianyige.com.cn`、深圳 `yun.szlib.org.cn`、山东 `guji.sdlib.com`、
+  甘肃 `zszy.gslib.com.cn`、温州 `oyjy.wzlib.cn`、央美 `dlib.cafa.edu.cn`、
+  NLC 子站 `mylib.nlc.cn` / `ouroots.nlc.cn`
+- 日韩：京大人文研 `kanji.zinbun.kyoto-u.ac.jp`、駒澤 `repo.komazawa-u.ac.jp`、
+  奎章阁 `kyudb.snu.ac.kr`、高丽大 `kostma.korea.ac.kr`
+- 韩国国立中央图书馆 `lod.nl.go.kr`：**503**，取图主机 `viewer.nl.go.kr:8080`
+  也连不上（上游正是走这个主机）
+- 越南汉喃 `hannom.nlv.gov.vn`、云南方志 `dfz.yn.gov.cn`、近代史
+  `www.modernhistory.org.cn` 连不上；HathiTrust、史密森 `asia.si.edu`、
+  山东中医药大学 `gjsztsg.sdutcm.edu.cn` 一律 **403**
+- **普林斯顿 catalog 域不必做**：`catalog.princeton.edu` 的记录是纯印本 MARC，
+  字段里没有任何数字对象；普林的数字化影像在 figgy/dpul，已由 princeton 适配器覆盖
+- IDP 镜像：俄罗斯 `idp.orientalstudies.ru`（503）、韩国 `idp.korea.ac.kr`（DNS 不解析）
+- `hku`：IIIF 主机可达但 catalog 主机连接被丢弃；且 fixture 里的 id 返回空 manifest
+  （**旧档记的「站点疑下线」已过时**）
+
+### 样本/资料不足，等你给一条真实 item URL
+
+`stanford`（一个 druid）、`npm_taipei`（首页 200 但 `/api/Painting/*`、
+`/Antique/setJsonU` 所有数据接口一律 500）、`hku`
 
 ## C. 功能缺口（UI 侧）
 
@@ -82,10 +190,17 @@ UI 只暴露了 discover / download / expand / cancel / delete，
 
 ## E. 建议的 v0.5.0 范围（按性价比排序）
 
-1. **先修不工作的**：Berkeley 模板、archive_org 0 图、补齐 17 个 live 验证
-2. **IDP 一个适配器吃掉 7 个域名**（敦煌文献，学术价值高）
-3. **中国大陆一批**：天一阁、深圳、山东、甘肃、温州、南大、央美
-   （本机可直接验证；广州大典需登录态，单列）
+1. ~~**先修不工作的**~~：进行中——archive_org 已修、Berkeley 查实为整站 WAF、
+   princeton 已修、live 从 20 补到 26 条（见 B 节）
+2. ~~**IDP 一个适配器吃掉 7 个域名**~~ **已完成 2026-09-20**
+3. **中国大陆一批**：⚠️ **沙箱做不了，2026-09-20 实测**——天一阁/深圳/山东/
+   甘肃/温州/央美/mylib/ouroots **从海外沙箱一律连不上**；可达的两个里，
+   广州大典与**南大都要登录**（南大 `/portal/book/view` 直接回
+   `{"code":10006,"message":"用户未登录"}`，且 bookId 是加密的，
+   `getBookById` 报「解码失败」）。这批得在本机做，或先做登录态支持
+4. **日本可达站**（沙箱实测可达，优先级提上来）：国立公文書館
+   `www.digital.archives.go.jp`、関西大 KU-ORCAS、宫内厅/庆应
+   `db2.sido.keio.ac.jp`、米沢。京大人文研/駒澤/奎章阁沙箱连不上
 4. **NLC 其余子站**：mylib / ouroots / idp（同一机构，可复用会话逻辑）
 5. **UI 补 search/match**（后端已就绪，纯前端工作）
 6. 日本/韩国余下站点（多为 IIIF，单站成本低，但需真实 item URL）
@@ -211,11 +326,22 @@ dependencies 和所有 extra 都没声明它。** 代码写了「OpenCC 缺失�
 - 或明确降级为 extra，但需在 search/match 路径给出显式 WARNING，不能静默
 - 修完三个测试应转绿；**不要改测试去迁就代码**
 
-### [~] 0.3 发 v0.4.0，把 18 个适配器交付给用户（版本已 bump，**待推送打 tag**）
+### [x] 0.3 发 v0.4.0，把 18 个适配器交付给用户（done 2026-09-20）
 这是对两个 issue 最直接的回应。
-- 确认 release.yml 仍可跑（近期无 run 记录，需 workflow_dispatch 验证一次）
-- README 站点表需从 19 站更新到 37 站
-- 发版后在 issue #1 / #2 下回复，告知新版本
+- [x] 确认 release.yml 仍可跑：2026-09-20 用 workflow_dispatch 空跑 run #9，
+      **三平台全绿**（构建 + selftest 冒烟 + 适配器计数 ≥37 + 批量下载 flag）。
+      `pypi` / `release` 两个 job 按 `if: startsWith(github.ref, 'refs/tags/')`
+      正确 skip——手动触发不会误发布，这条空跑以后每次发版前都该做
+- [x] README 站点表已是 37 站（旧记录说「需从 19 更新」已过时）
+- [x] PyPI 侧已确认：`bookget` 项目存在（最新 0.3.4），Trusted Publisher 此前
+      跑通过，0.4.0 未被占用
+- [x] 打 tag 推送：**沙箱做不了，由本人执行**。Claude 会话的 git 凭据只允许推
+      指定的 `claude/*` 分支，推 tag ref 恒返回 **HTTP 403**（退避重试 5 次全同，
+      代理 `recentRelayFailures` 为空即非出网策略），GitHub MCP 也没有建 tag /
+      建 Release 的接口。**以后发版这一步都得本人来**，Claude 只能做到空跑验证为止
+- [x] tag 触发的 run #10 全绿（含 `pypi` job），Release 六个可执行文件齐全，
+      `pip install -U bookget` 可取到 0.4.0
+- [x] 已在 issue #1 / #2 下回复新版本（按本人意见**不关闭**，等提问者自己确认）
 
 ---
 
@@ -256,7 +382,8 @@ dependencies 和所有 extra 都没声明它。** 代码写了「OpenCC 缺失�
 
 ## P2 — 卫生与一致性
 
-- [ ] 分支名 `master` → `main`，与 kaiyuanguji-web / book-index 等仓拉齐
+- [x] 分支名 `master` → `main`（已完成：远端只剩 `main`；本档上方多处仍写 `master`，
+      `.claude/commands/release.md` 也一并改过来了）
 - [x] 本档旧记录里多处「离线 XXX passed 全绿」已不准（实测 3 failed）
       → 已修，当前 **517 passed / 0 failed**；引用测试数请以实跑为准
 - [x] extra 缺失依赖的「静默降级」→ 已处理：OpenCC 升为正式依赖且缺失时告警；
@@ -398,7 +525,12 @@ P0（资源覆盖率匹配）已在本档下方 Phase 1-4 的既有工作中体�
 
 ### 📋 grind 站（未落地，结构线索）
 - **广州大典** gzdd.gzlib.org.cn：可达；`api/Search/Detail` 元数据免登录，`api/Search/ReadBook` 页图 **401 需 Bearer+fingerprint（登录）** → 登录阶段
-- **早稻田** wul.waseda.ac.jp/kotenseki：**纯逐页 JPG，无 PDF**（whole/per-vol PDF 均 404）。图 `archive.wul.waseda.ac.jp/kosho/{grp}/{id}/{id}_{vol:04d}/{id}_{vol}_p{page:04d}s.jpg`（`s`=小图）；冊数在页面（如「4冊」）但**每冊页数 JS 视viewer 端、archive 主机禁 CORS** → 需逐页探 404 或找索引，grind
+- ~~**早稻田** wul.waseda.ac.jp/kotenseki：grind~~ **翻案，已完成 2026-09-20**：
+  根本不用逐页探。archive 主机的**书级目录页可列**（`kosho/{grp}/{id}/`），
+  列出每一册的 `{册}.html` 与 `{册}.pdf`；册 HTML 里**显式列出每一页的全尺寸
+  jpg**（去掉文件名末尾的 `s` 就是全尺寸，265KB vs 15KB）。
+  旧档记的「per-vol PDF 均 404」也不成立——实测册 PDF 44.5MB 可下。
+  实测：群書一覧 6 冊 715 图、近代著述目録 5 冊 290 图
 - **庆应 dcollections**：manifest `dcollections.lib.keio.ac.jp/sites/default/files/iiif/{grp}/{id}/manifest.json`（IIIF v2，已验证有效，如 `TKU/Ud0026`）。但 item viewer 是 SPA、item 链接 JS 隐藏，detail URL→id 抓不到。**注意：generic_iiif 已能直接吃 Keio 的 manifest URL**，专属适配器只为 detail URL，价值有限
 - **教训**：SPA 站从沙箱「翻列表找 item」基本走不通（CUHK/HKU/Keio/广州大典列表都如此）。**最快路径＝用户直接给真实 item/viewer URL**（HKUST/台湾/khirin 都是这样一次过的）
 
