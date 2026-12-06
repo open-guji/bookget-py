@@ -474,40 +474,19 @@ class WikimediaCommonsAdapter(BaseSiteAdapter):
                 progress_callback(1, 1)
             return node
 
-        # Download via curl (aiohttp is blocked by Wikimedia TLS fingerprinting)
-        import subprocess
-        try:
-            proc = await asyncio.to_thread(
-                subprocess.run,
-                [
-                    "curl", "-fSL",
-                    "-o", str(out_path),
-                    # Use curl's default UA; Wikimedia blocks custom bot-style UAs
-                    # on upload.wikimedia.org while allowing curl's default.
-                    "--retry", "3",
-                    "--retry-delay", "2",
-                    original_url,
-                ],
-                capture_output=True,
-                timeout=600,
-            )
-            if proc.returncode == 0 and out_path.exists() and out_path.stat().st_size > 0:
-                logger.info(f"Downloaded: {filename} ({out_path.stat().st_size} bytes)")
-                node.downloaded_items = 1
-                node.status = NodeStatus.COMPLETED
-            else:
-                stderr = proc.stderr.decode(errors='replace').strip()
-                logger.error(f"curl failed for {filename}: {stderr}")
-                node.failed_items = 1
-                node.status = NodeStatus.FAILED
-                if out_path.exists():
-                    out_path.unlink()
-        except Exception as e:
-            logger.error(f"Failed to download {filename}: {e}")
+        # 统一下载层：限速、Retry-After、断点续传、大小校验；被限流时给出明确原因
+        from ...fetch import Fetcher, FetchItem
+        async with Fetcher(dest) as fetcher:
+            res = await fetcher.fetch(FetchItem(original_url, filename, size=file_size or None))
+        if res.good:
+            logger.info(f"Downloaded: {filename} ({res.bytes} bytes)")
+            node.downloaded_items = 1
+            node.status = NodeStatus.COMPLETED
+        else:
+            logger.error(f"Failed {filename}: {res.status} {res.error}"
+                         + ("；本机出口被限流，可改用 `bookget fetch --via gha`" if res.status in ("rate_limited", "blocked") else ""))
             node.failed_items = 1
             node.status = NodeStatus.FAILED
-            if out_path.exists():
-                out_path.unlink()
 
         if progress_callback:
             progress_callback(node.downloaded_items, 1)

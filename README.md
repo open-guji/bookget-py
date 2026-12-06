@@ -2,6 +2,18 @@
 
 古籍数字资源下载与管理工具，支持从 45 个数字图书馆网站下载古籍图片和文字资源（包括 IIIF 2.x / 3.0 manifest）。全异步架构，插件式适配器设计。
 
+## 下载普通文件（djvu / pdf / 图片）：`bookget fetch`
+
+```bash
+# Commons 文件名（不调被限流的 API 用 --no-api）
+bookget fetch --commons "CADAL08000471 全上古三代秦漢三國六朝文 全上古三代文：卷一至卷五.djvu" -o out
+# 一份清单（txt/tsv/jsonl，jsonl 可带 sha1/size 校验）
+bookget fetch --list files.jsonl -o out
+# 本机被 429/403 拦时，自动改用 GitHub Actions 的出口下载（需 gh 已登录或 GITHUB_TOKEN）
+bookget fetch --list files.jsonl -o out --via auto
+```
+限速、遵守 Retry-After、断点续传、校验、逐条报告（`fetch_report.jsonl`）都内置。
+
 ## 支持的网站
 
 共 **45** 个站点适配器（其中多数走 IIIF），覆盖 69 个域名。下表各列取自适配器代码里的能力声明；新增适配器后请同步更新。

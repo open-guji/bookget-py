@@ -1,0 +1,45 @@
+# 远程取件：本机/云端会话出口被 429/403 拦时，用 GitHub runner 的出口下载，
+# 结果作为 artifact 取回。由 `bookget fetch --via gha` 触发，也可手动 Run workflow。
+name: fetch
+run-name: fetch ${{ inputs.tag }}
+
+on:
+  workflow_dispatch:
+    inputs:
+      tag:
+        description: "批次标识（客户端用它找回本次 run）"
+        required: true
+      items:
+        description: 'JSON 数组：[{"url":..., "dest":..., "sha1":..., "size":...}]'
+        required: true
+
+jobs:
+  fetch:
+    runs-on: ubuntu-latest
+    timeout-minutes: 120
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - run: pip install -e .
+      - name: 下载
+        env:
+          ITEMS: ${{ inputs.items }}
+        run: |
+          python - <<'PY'
+          import json, os
+          with open("items.jsonl", "w", encoding="utf-8") as f:
+              for it in json.loads(os.environ["ITEMS"]):
+                  f.write(json.dumps(it, ensure_ascii=False) + "\n")
+          PY
+          mkdir -p out
+          # 不因个别文件失败而中断；逐条结果在 report.jsonl，由客户端判定
+          bookget fetch --list items.jsonl -o out --report out/report.jsonl || true
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: fetch-${{ inputs.tag }}
+          path: out/
+          retention-days: 3
+          compression-level: 0

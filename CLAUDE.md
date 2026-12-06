@@ -31,6 +31,7 @@ bookget/
 │   ├── iiif/                # IIIF 站点 (base_iiif.py 处理 v2/v3): Harvard, NDL, Princeton, Stanford/Berkeley, Bodleian, Kyoto, Keio, 関西大 …
 │   └── other/               # 自定义接口站点: NLC Guji/Read, CText, 识典, 漢籍, 维基文库, Archive.org, IDP, 早稲田, RSL, LOC, TNM(瓦片), european.py(BnF/BL/BSB), 台湾 NCL/NPM …
 ├── downloaders/             # 下载器 (ImageDownloader, IIIFImageDownloader, TextDownloader, tiles.py Zoomify 拼图)
+├── fetch/                   # 统一下载层 `bookget fetch`：限速/Retry-After/断点续传/sha1 校验；本机被拦时经 GitHub Actions（.github/workflows/fetch.yml）取件
 ├── storage/
 │   └── file_storage.py      # 文件存储管理，目录结构规范
 ├── text_parsers/            # 文本解析器 (CText, Shidianguji, Wikisource)
@@ -73,6 +74,13 @@ bookget/
   `bookget-cli selftest`（CI 也会跑，不过就发不出去）。
 - **书籍 ID 不保证是合法路径名**：CText 的形如 `path:analects`，
   `:` 在 Windows 上非法。落盘前过 `_safe_dirname()`。
+
+## 取文件被拦怎么办（统一入口 `bookget fetch`）
+- 任何「给一批文件 URL 取回来」的活都走 `bookget fetch`（URL / `--list` / `--commons 文件名` / `--commons-category 分类`），不要再各写临时脚本。
+- 云端会话和公司出口是共享 IP：Commons、维基文库 API、哈佛 IIIF 常见 429/403，且 `Retry-After` 可达 600s。`fetch` 遇长限流**立即放弃并跳过同站后续文件**（不死等），`--via auto`（有 `gh`/GITHUB_TOKEN 时默认）把这些文件交给 GitHub runner 下载再取回 artifact；`--via local` 只在本机试。
+- Commons 原件地址可由文件名 md5 直接算出（`commons_upload_url`），`--no-api` 完全不碰被限流的 API（无 sha1 校验）。
+- 站点级策略（最小间隔、并发、UA）集中在 `bookget/fetch/core.py` 的 `_PROFILES`；新增被拦站点在这里加一行。
+- 已知：Commons 元数据 pagecount 可能错（实测 493 册报 10 页实为 180 页），页数以文件本身为准；CADAL 影印有近空白缺页占位页。
 
 ## 开发约定
 - 测试: `pytest tests/`（离线）；`pytest -m live` 真连站点
