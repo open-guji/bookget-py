@@ -82,6 +82,20 @@ bookget/
 - 站点级策略（最小间隔、并发、UA）集中在 `bookget/fetch/core.py` 的 `_PROFILES`；新增被拦站点在这里加一行。
 - 已知：Commons 元数据 pagecount 可能错（实测 493 册报 10 页实为 180 页），页数以文件本身为准；CADAL 影印有近空白缺页占位页。
 
+### 在别的仓/会话里用 `--via auto` 被权限系统拦时
+`fetch` 只用三种固定形式的命令，授权一次即可：
+1. `bookget fetch ...`（本机下载 + 触发远程）
+2. `gh api -X POST|GET /repos/open-guji/bookget-py/actions/...`（派发 workflow、查 run、取 artifact；不读令牌本身）
+3. 有 `GITHUB_TOKEN`/`GH_TOKEN` 环境变量时改用 requests，不调任何 gh 命令
+
+在目标仓的 `.claude/settings.json` 加一次即可：
+```json
+{"permissions": {"allow": ["Bash(bookget fetch:*)", "Bash(gh api:*)"]}}
+```
+不要为取件去 `gh auth token`（会被拦，也没必要）。授权不到位时的退路：`bookget fetch --via gha` 只派发不取回不可用；改在 GitHub Actions 页手动 Run workflow `fetch`（填 items），浏览器下载 artifact 后放进输出目录，再跑一遍同样的 `bookget fetch` 命令，已存在且校验通过的文件会自动跳过。
+
+**DjVu 转图**需要 `ddjvu`：`apt-get install -y djvulibre-bin`（云端会话每次都要装；fetch 本身不依赖它）。
+
 ## 开发约定
 - 测试: `pytest tests/`（离线）；`pytest -m live` 真连站点
 - 发版: 见 `.claude/commands/release.md`；Claude 会话推 tag 是 403，用 ai-team 仓的中转站 `process/tag.py`
