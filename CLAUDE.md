@@ -78,6 +78,8 @@ bookget/
 ## 取文件被拦怎么办（统一入口 `bookget fetch`）
 - 任何「给一批文件 URL 取回来」的活都走 `bookget fetch`（URL / `--list` / `--commons 文件名` / `--commons-category 分类`），不要再各写临时脚本。
 - 云端会话和公司出口是共享 IP：Commons、维基文库 API、哈佛 IIIF 常见 429/403，且 `Retry-After` 可达 600s。`fetch` 遇长限流**立即放弃并跳过同站后续文件**（不死等），`--via auto`（有 `gh`/GITHUB_TOKEN 时默认）把这些文件交给 GitHub runner 下载再取回 artifact；`--via local` 只在本机试。
+- **哈佛 IIIF（mps/nrs/iiif.lib.harvard.edu）只能在用户本机取**：云端 403，GitHub runner 出口也 403（KX 2026-12-07 实测）。`fetch` 对这类 `local_only` 站点不会白派 Actions，直接报 blocked 并提示；做法是在用户电脑上（Remote Control 会话或用户自己终端）跑同一条 `bookget fetch --via local --list ...`，可断点续传、有 sha1/大小校验与逐条报告。
+- 在 runner 里（`GITHUB_ACTIONS=true`）`fetch` 默认且只用 `--via local`，不会递归派发。
 - Commons 原件地址可由文件名 md5 直接算出（`commons_upload_url`），`--no-api` 完全不碰被限流的 API（无 sha1 校验）。
 - 站点级策略（最小间隔、并发、UA）集中在 `bookget/fetch/core.py` 的 `_PROFILES`；新增被拦站点在这里加一行。
 - 已知：Commons 元数据 pagecount 可能错（实测 493 册报 10 页实为 180 页），页数以文件本身为准；CADAL 影印有近空白缺页占位页。

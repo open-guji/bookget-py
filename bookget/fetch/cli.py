@@ -8,7 +8,9 @@ from pathlib import Path
 from typing import List
 
 from ..logger import logger
-from .core import Fetcher, FetchItem, FetchResult, load_items
+from urllib.parse import urlsplit
+
+from .core import Fetcher, FetchItem, FetchResult, host_profile, load_items
 
 
 def add_parser(subparsers) -> None:
@@ -40,6 +42,13 @@ def add_parser(subparsers) -> None:
     p.add_argument("--concurrency", type=int, default=4)
     p.add_argument("--max-wait", type=float, default=120.0,
                    help="Longest Retry-After (seconds) to wait in place before giving up on a host")
+
+
+def _default_via() -> str:
+    # runner 里（GITHUB_ACTIONS=true）只能本机直连，绝不再派发，避免递归
+    if os.environ.get("GITHUB_ACTIONS") == "true":
+        return "local"
+    return "auto" if _have_token() else "local"
 
 
 def _have_token() -> bool:
@@ -79,7 +88,7 @@ async def cmd_fetch(args) -> int:
         logger.error("没有要下载的文件（给 URL、--list、--commons 或 --commons-category）")
         return 2
 
-    via = args.via or ("auto" if _have_token() else "local")
+    via = args.via or _default_via()
     results: List[FetchResult] = []
     todo = items
     report = Path(args.report) if args.report else out_dir / "fetch_report.jsonl"
@@ -92,6 +101,14 @@ async def cmd_fetch(args) -> int:
         if todo and via == "local":
             results += [FetchResult(it.url, it.dest, "rate_limited", error="本机被限流/拦截；加 --via gha") for it in todo]
             todo = []
+    # 已知 runner 出口也进不去的站点（哈佛）：不派发，明确告知要在用户本机取
+    local_only = [it for it in todo if host_profile(urlsplit(it.url).hostname or "").local_only]
+    if local_only:
+        todo = [it for it in todo if it not in local_only]
+        results += [FetchResult(it.url, it.dest, "blocked",
+                                error="该站点对云端和 GitHub runner 出口都拦，只能在用户本机"
+                                      "（或 Remote Control）运行同一条 bookget fetch --via local")
+                    for it in local_only]
     if todo:
         from .remote import GhaFetcher
         logger.info(f"{len(todo)} 个文件本机取不到，改走 GitHub Actions（{args.repo}）")

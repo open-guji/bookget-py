@@ -134,3 +134,11 @@ async def test_403_is_blocked_not_retried(server, tmp_path):
     async with Fetcher(tmp_path) as f:
         r = await f.fetch(FetchItem(str(srv.make_url("/forbidden")), "f"))
     assert r.status == "blocked" and r.http_status == 403
+
+
+def test_harvard_is_local_only_and_runner_defaults_local(monkeypatch):
+    from bookget.fetch.cli import _default_via
+    assert host_profile("https://mps.lib.harvard.edu/x").local_only
+    assert not host_profile("https://upload.wikimedia.org/x").local_only
+    monkeypatch.setenv("GITHUB_ACTIONS", "true")
+    assert _default_via() == "local"
