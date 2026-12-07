@@ -28,13 +28,16 @@ class HostProfile:
     min_interval: float = 0.5
     user_agent: str = DEFAULT_UA
     max_concurrency: int = 4
+    # True：已实测 GitHub runner 出口也进不去（如哈佛 403），被拦时别白派 Actions，
+    # 直接提示「只能用户本机/Remote Control 取」
+    local_only: bool = False
 
 
 _PROFILES = {
     "wikimedia.org": HostProfile(min_interval=2.0, user_agent=WIKIMEDIA_UA, max_concurrency=2),
     "wikipedia.org": HostProfile(min_interval=2.0, user_agent=WIKIMEDIA_UA, max_concurrency=2),
     "archive.org": HostProfile(min_interval=1.0, max_concurrency=2),
-    "harvard.edu": HostProfile(min_interval=1.0, max_concurrency=2),
+    "harvard.edu": HostProfile(min_interval=1.0, max_concurrency=2, local_only=True),  # 2026-12-07 实测 runner 也 403
 }
 
 

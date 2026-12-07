@@ -35,7 +35,7 @@ jobs:
           PY
           mkdir -p out
           # 不因个别文件失败而中断；逐条结果在 report.jsonl，由客户端判定
-          bookget fetch --list items.jsonl -o out --report out/report.jsonl || true
+          bookget fetch --via local --list items.jsonl -o out --report out/report.jsonl || true
       - uses: actions/upload-artifact@v4
         if: always()
         with:
