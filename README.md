@@ -14,6 +14,8 @@ bookget fetch --list files.jsonl -o out --via auto
 ```
 限速、遵守 Retry-After、断点续传、校验、逐条报告（`fetch_report.jsonl`）都内置。
 
+在 Claude 会话里使用时，给目标仓 `.claude/settings.json` 一次性加 `{"permissions":{"allow":["Bash(bookget fetch:*)","Bash(gh api:*)"]}}`，`--via auto` 就不再被权限拦；详见 CLAUDE.md「取文件被拦怎么办」。DjVu 转图需另装 `djvulibre-bin`（`ddjvu`）。
+
 ## 支持的网站
 
 共 **45** 个站点适配器（其中多数走 IIIF），覆盖 69 个域名。下表各列取自适配器代码里的能力声明；新增适配器后请同步更新。
