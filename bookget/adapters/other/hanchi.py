@@ -84,7 +84,9 @@ _MIN_SESSION_INTERVAL = 4.0
 _THROTTLE_MARK = "流量控管"
 _THROTTLE_BACKOFF = (15, 30, 60, 120, 240)
 # Markers of a dead session: re-spawn and retry.
-_EXPIRED_MARKS = ("@SPAWN", "連線逾時", "Session closed")
+# An expired sid can also come back as a tiny Refresh page titled
+# "RefleshHtml" that bounces to the launcher (seen 2026-12-18).
+_EXPIRED_MARKS = ("@SPAWN", "連線逾時", "Session closed", "RefleshHtml")
 
 
 class HanchiThrottled(AdapterError):

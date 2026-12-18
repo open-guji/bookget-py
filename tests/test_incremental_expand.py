@@ -68,7 +68,9 @@ class SectionAdapter(BaseSiteAdapter):
         return node
 
 
-async def test_download_all_expands_pending_sections(tmp_path, monkeypatch):
+@pytest.mark.parametrize("concurrency", [1, 3])
+async def test_download_all_expands_pending_sections(tmp_path, monkeypatch,
+                                                     concurrency):
     config = Config()
     adapter = SectionAdapter(config)
     monkeypatch.setattr("bookget.core.resource_manager.get_adapter",
@@ -79,7 +81,8 @@ async def test_download_all_expands_pending_sections(tmp_path, monkeypatch):
         shallow = await adapter.discover_structure("book1")
         manager._save_hierarchical_manifests(shallow, tmp_path)
         await manager.download_incremental(
-            "https://section.example/book1", output_dir=tmp_path)
+            "https://section.example/book1", output_dir=tmp_path,
+            concurrency=concurrency)
     finally:
         await manager.close()
 

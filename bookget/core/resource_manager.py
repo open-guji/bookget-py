@@ -645,7 +645,21 @@ class ResourceManager:
                 # whose chapters are not known yet.  Expand them first,
                 # otherwise only already-known leaves are downloaded — for
                 # a book whose top level is all sections that is nothing.
-                await _expand_subtree(manifest.root)
+                # Top-level subtrees are independent, so expand them with the
+                # same parallelism as the download (adapters with session
+                # pools, e.g. Hanchi, give each its own session).
+                expand_sem = asyncio.Semaphore(max(1, concurrency))
+
+                async def _expand_top(child: ManifestNode):
+                    async with expand_sem:
+                        await _expand_subtree(child)
+
+                root = manifest.root
+                if root.expandable:
+                    await adapter.expand_node(book_id, manifest, root.id, depth=1)
+                await asyncio.gather(
+                    *(_expand_top(c) for c in list(root.children)))
+                self._save_hierarchical_manifests(manifest, dest_dir)
 
             # Collect nodes to download
             nodes = manifest.get_downloadable_nodes(node_ids)

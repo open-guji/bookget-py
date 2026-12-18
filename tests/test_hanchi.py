@@ -721,6 +721,21 @@ class TestRequestRecovery:
         assert hs.session_id == "2"
         assert "^2^802^" in adapter._session.requested[-1]
 
+    async def test_reflesh_redirect_page_counts_as_expired(self, no_sleep, monkeypatch):
+        from bookget.adapters.other.hanchi import HanchiSession
+        adapter, hs = self._adapter([
+            "<HTML><HEAD><TITLE>RefleshHtml</TITLE><meta http-equiv=Refresh "
+            "content='0; URL=/ihpc/ttsweb?@hanji'></HEAD></HTML>",
+            "<p>ok</p>",
+        ])
+
+        async def fake_spawn(cgi_path):
+            return HanchiSession(session_id="3", cgi_path=cgi_path,
+                                 flag="1", checksum="1")
+        monkeypatch.setattr(adapter, "_spawn_session", fake_spawn)
+        assert await adapter._request(hs, 802, "60001") == "<p>ok</p>"
+        assert hs.session_id == "3"
+
     async def test_requests_on_one_session_are_paced(self, no_sleep):
         adapter, hs = self._adapter(["<p>a</p>", "<p>b</p>"])
         await adapter._request(hs, 802, "60001")
