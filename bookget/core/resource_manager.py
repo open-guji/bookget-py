@@ -639,6 +639,13 @@ class ResourceManager:
                     node = manifest.find_node(nid)
                     if node:
                         await _expand_subtree(node)
+            elif manifest.root:
+                # "Download everything": a manifest discovered shallowly
+                # (interactive mode uses depth=1) holds PENDING sections
+                # whose chapters are not known yet.  Expand them first,
+                # otherwise only already-known leaves are downloaded — for
+                # a book whose top level is all sections that is nothing.
+                await _expand_subtree(manifest.root)
 
             # Collect nodes to download
             nodes = manifest.get_downloadable_nodes(node_ids)
