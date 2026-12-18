@@ -5,12 +5,13 @@
 # Academia Sinica's Institute of History and Philology for classical Chinese texts.
 
 import asyncio
+from contextlib import asynccontextmanager
 import json
 import re
 from dataclasses import dataclass
 from pathlib import Path
 from typing import List, Optional, Dict, Callable
-from urllib.parse import urlparse
+from urllib.parse import urljoin, urlparse
 
 import aiohttp
 
@@ -35,10 +36,24 @@ class HanchiSession:
     checksum: str
 
 
-# Known CGI sub-databases and their ttsweb ini names.
-# The session initialization URL pattern is:
-#   /mqlc/ttsweb?@0:0:1:{ini_name}@@{random}
-# which redirects to a SPAWN URL with a fresh session ID.
+# Known CGI reading programs and how to start a session for each.
+#
+# The TTS system has two kinds of CGI:
+#   * a *launcher* (``ttsweb`` / ``ttswebquery``) — the site's entry
+#     buttons point here, e.g. ``/ihpc/ttswebquery?@hanjiquery``.  Requesting
+#     ``{launcher}?@0:0:1:{ini_name}@@{random}`` returns a Refresh redirect to
+#     ``{program}?...:::@SPAWN`` (or a login form for licensed databases);
+#   * the *reading program* (``hanjiquery`` / ``hanji`` / ``hanjishilu``)
+#     — every in-session link (``{program}?@flag^sid^action^^^node@@cs``)
+#     uses this path, so these are the URLs users copy and pass to bookget.
+#
+# Verified against the live site on 2026-12-18:
+#   /ihpc/hanjiquery   免費版 — launcher /ihpc/ttswebquery, no login.
+#   /ihpc/hanji        授權版 — launcher /ihpc/ttsweb returns a login form
+#                      unless the account/IP is licensed.
+#   /ihpc/hanjibooktp  launcher answers "TTSWEB_OpenDB:failed ... 3013"
+#                      (server side) at the time of writing.
+#   /mqlc/hanjishilu   明/清/朝鮮實錄 — launcher /mqlc/ttsweb, no login.
 _CGI_CONFIGS: Dict[str, Dict[str, str]] = {
     "/mqlc/hanjishilu": {
         "ttsweb_path": "/mqlc/ttsweb",
@@ -48,20 +63,28 @@ _CGI_CONFIGS: Dict[str, Dict[str, str]] = {
         "ttsweb_path": "/ihpc/ttswebquery",
         "ini_name": "hanjiquery",
     },
-    "/ihpc/ttswebquery": {
-        "ttsweb_path": "/ihpc/ttswebquery",
-        "ini_name": "hanjiquery",
-    },
-    "/ihpc/ttsweb": {
+    "/ihpc/hanji": {
         "ttsweb_path": "/ihpc/ttsweb",
         "ini_name": "hanji",
+        "licensed": "1",
+    },
+    "/ihpc/hanjibooktp": {
+        "ttsweb_path": "/ihpc/ttsweb",
+        "ini_name": "hanjibooktp",
+        "licensed": "1",
     },
 }
+
+# Launcher programs: entry points only, never carry a book node.
+_LAUNCHERS = {"ttsweb", "ttswebquery"}
 
 # Reverse lookup: slug (last component of CGI path) → full path
 _SLUG_TO_CGI: Dict[str, str] = {
     path.rsplit("/", 1)[-1]: path for path in _CGI_CONFIGS
 }
+
+# Matches an in-session link / URL query:  @{flag}^{sid}^{action}^^^{node}...@@{cs}
+_SESSION_QUERY_RE = re.compile(r'^@(\d+)\^(\d+)\^\d+\^\^\^[^@]*@@(\d+)')
 
 
 @AdapterRegistry.register
@@ -93,6 +116,13 @@ class HanchiAdapter(BaseSiteAdapter):
         self._session: Optional[aiohttp.ClientSession] = None
         self._session_pools: dict[str, asyncio.Queue] = {}  # cgi_path -> session pool
         self._session_lock = asyncio.Lock()
+        # Sessions taken from URLs the user passed in (cgi_path -> session).
+        # Licensed programs (/ihpc/hanji) cannot be spawned without a login,
+        # so the session already embedded in the user's URL is reused.
+        self._seed_sessions: dict[str, HanchiSession] = {}
+        # Licensed programs whose seed session is in circulation: callers
+        # wait for it instead of trying (and failing) to spawn another.
+        self._seed_only: set[str] = set()
 
     async def get_session(self) -> aiohttp.ClientSession:
         if self._session is None or self._session.closed:
@@ -126,11 +156,17 @@ class HanchiAdapter(BaseSiteAdapter):
         parsed = urlparse(url)
         cgi_slug = parsed.path.rsplit("/", 1)[-1]
 
+        if cgi_slug in _LAUNCHERS:
+            raise MetadataExtractionError(
+                f"{url} 是漢籍全文資料庫的入口（launcher），不指向具體書籍。"
+                "請從網站進入後打開某本書，複製地址欄裏 /ihpc/hanjiquery?@…、"
+                "/ihpc/hanji?@… 或 /mqlc/hanjishilu?@… 形式的網址。")
         if cgi_slug not in _SLUG_TO_CGI:
             raise MetadataExtractionError(
                 f"Unknown Hanchi CGI program: {cgi_slug} (from {url})")
 
         query = parsed.query
+        self._remember_seed_session(_SLUG_TO_CGI[cgi_slug], query)
 
         # Normal URL: @{flag}^{sid}^{action}^^^{node_id}[^extra]@@{checksum}
         match = re.search(r'\^\^\^(\d+)', query)
@@ -146,6 +182,19 @@ class HanchiAdapter(BaseSiteAdapter):
 
         raise MetadataExtractionError(
             f"Could not extract node ID from Hanchi URL: {url}")
+
+    def _remember_seed_session(self, cgi_path: str, query: str) -> None:
+        """Keep the session embedded in a user-supplied URL for reuse."""
+        m = _SESSION_QUERY_RE.match(query)
+        if m:
+            self._seed_sessions[cgi_path] = HanchiSession(
+                session_id=m.group(2), cgi_path=cgi_path,
+                flag=m.group(1), checksum=m.group(3),
+            )
+
+    @staticmethod
+    def _is_licensed(cgi_path: str) -> bool:
+        return bool(_CGI_CONFIGS.get(cgi_path, {}).get("licensed"))
 
     @staticmethod
     def _node_to_book_node(node_id: str) -> str:
@@ -191,9 +240,26 @@ class HanchiAdapter(BaseSiteAdapter):
         if cgi_path not in self._session_pools:
             self._session_pools[cgi_path] = asyncio.Queue()
         pool = self._session_pools[cgi_path]
-        if pool.empty():
-            return await self._spawn_session(cgi_path)
-        return pool.get_nowait()
+        if not pool.empty():
+            return pool.get_nowait()
+        seed = self._seed_sessions.pop(cgi_path, None)
+        if seed is not None:
+            logger.info(f"沿用網址中的漢籍 session (sid={seed.session_id})")
+            if self._is_licensed(cgi_path):
+                self._seed_only.add(cgi_path)
+            return seed
+        if cgi_path in self._seed_only:
+            return await pool.get()
+        return await self._spawn_session(cgi_path)
+
+    @asynccontextmanager
+    async def _borrow_session(self, cgi_path: str):
+        """Acquire a session and return it to the pool afterwards."""
+        hs = await self._acquire_session(cgi_path)
+        try:
+            yield hs
+        finally:
+            self._release_session(cgi_path, hs)
 
     def _release_session(self, cgi_path: str, hs: HanchiSession):
         """Return a session to the pool for reuse."""
@@ -207,11 +273,26 @@ class HanchiAdapter(BaseSiteAdapter):
         if cgi_path not in self._session_pools:
             self._session_pools[cgi_path] = asyncio.Queue()
         pool = self._session_pools[cgi_path]
+        seed = self._seed_sessions.pop(cgi_path, None)
+        if seed is not None:
+            pool.put_nowait(seed)
+            if self._is_licensed(cgi_path):
+                self._seed_only.add(cgi_path)
+                logger.info("授權版漢籍只能沿用網址中的單一 session，改為逐節下載")
+                return
         existing = pool.qsize()
         to_create = max(0, count - existing)
         for i in range(to_create):
             logger.debug(f"Pre-spawning session {i+1}/{to_create}…")
-            hs = await self._spawn_session(cgi_path)
+            try:
+                hs = await self._spawn_session(cgi_path)
+            except AdapterError as e:
+                if pool.qsize() > 0:
+                    # e.g. licensed /ihpc/hanji: only the user's own session
+                    # is usable — fall back to fewer parallel sessions.
+                    logger.warning(f"無法建立更多漢籍 session，改用 {pool.qsize()} 個: {e}")
+                    return
+                raise
             pool.put_nowait(hs)
 
     async def _spawn_session(self, cgi_path: str) -> HanchiSession:
@@ -245,11 +326,26 @@ class HanchiAdapter(BaseSiteAdapter):
             r"URL='?([^'>\s]+@SPAWN)", init_html, re.IGNORECASE,
         )
         if not spawn_match:
+            if "_TTS_USERID" in init_html or "請輸入帳號" in init_html:
+                raise AdapterError(
+                    f"漢籍全文資料庫 {cgi_path} 是授權版，需要帳號登入或授權 IP，"
+                    "bookget 無法自行建立 session。請在瀏覽器登入後，直接把閱讀頁"
+                    "網址（含 @…^…^802^^^節點@@… 的完整網址）交給 bookget；"
+                    "若 session 已逾時，請重新登入後再複製一次。")
+            err = re.search(r"TTSWEB_\w+:failed:[^<\n]*", init_html)
+            if err:
+                raise AdapterError(
+                    f"漢籍全文資料庫伺服器無法開啟 {cgi_path}：{err.group(0)}")
             raise AdapterError(
                 f"Failed to get SPAWN redirect from {init_url}")
 
+        # The redirect may be relative or malformed (``https:/ihpc/...`` with a
+        # single slash, seen on /ihpc/hanjiquery) — resolve against init_url,
+        # then upgrade http to https.
         spawn_url = spawn_match.group(1)
-        # The redirect URL may use http — upgrade to https
+        if re.match(r"^https?:/(?!/)", spawn_url):
+            spawn_url = spawn_url.split(":", 1)[1]
+        spawn_url = urljoin(init_url, spawn_url)
         spawn_url = spawn_url.replace("http://", "https://")
 
         # Step 2: follow the SPAWN URL to get the full page
@@ -683,7 +779,7 @@ class HanchiAdapter(BaseSiteAdapter):
             result["breadcrumb"] = breadcrumb
             parts = breadcrumb.split("／")
             chapter_title = parts[-1].strip() if parts else ""
-            chapter_title = re.sub(r'\s*\(P\.[^)]*\)\s*$', '', chapter_title)
+            chapter_title = re.sub(r'\s*\([Pp]\.[^)]*\).*$', '', chapter_title)
             result["title"] = chapter_title
 
         # Text content in <SPAN id=fontstyle> … </SPAN>
@@ -721,7 +817,7 @@ class HanchiAdapter(BaseSiteAdapter):
                 result["breadcrumb"] = breadcrumb
                 parts = breadcrumb.split("／")
                 chapter_title = parts[-1].strip() if parts else ""
-                chapter_title = re.sub(r'\s*\(P\.[^)]*\)\s*$', '', chapter_title)
+                chapter_title = re.sub(r'\s*\([Pp]\.[^)]*\).*$', '', chapter_title)
                 result["title"] = chapter_title
 
         fontstyle_match = re.search(
@@ -787,14 +883,14 @@ class HanchiAdapter(BaseSiteAdapter):
         cgi_slug, node_id = self._parse_book_id(book_id)
         cgi_path = self._slug_to_cgi_path(cgi_slug)
 
-        hs = await self._spawn_session(cgi_path)
-        html = await self._request(hs, action=802, node_id=node_id)
+        async with self._borrow_session(cgi_path) as hs:
+            html = await self._request(hs, action=802, node_id=node_id)
 
-        metadata = self._parse_book_metadata(html, book_id)
-        metadata.index_id = index_id
-        metadata.source_url = self._build_url(hs, 802, node_id)
-        metadata.source_site = self.site_id
-        return metadata
+            metadata = self._parse_book_metadata(html, book_id)
+            metadata.index_id = index_id
+            metadata.source_url = self._build_url(hs, 802, node_id)
+            metadata.source_site = self.site_id
+            return metadata
 
     async def get_image_list(self, book_id: str) -> List[Resource]:
         return []
@@ -814,56 +910,56 @@ class HanchiAdapter(BaseSiteAdapter):
         cgi_slug, book_node = self._parse_book_id(book_id)
         cgi_path = self._slug_to_cgi_path(cgi_slug)
 
-        hs = await self._spawn_session(cgi_path)
-        logger.info(f"Hanchi session initialized (sid={hs.session_id})")
+        async with self._borrow_session(cgi_path) as hs:
+            logger.info(f"Hanchi session initialized (sid={hs.session_id})")
 
-        # Book metadata
-        html = await self._request(hs, action=802, node_id=book_node)
-        book_meta = self._parse_book_metadata(html, book_id)
-        meta_dict = {
-            "title": book_meta.title,
-            "category": book_meta.category,
-            "publisher": book_meta.publisher,
-            "place": book_meta.place,
-            "date": book_meta.date,
-            "notes": book_meta.notes,
-        }
+            # Book metadata
+            html = await self._request(hs, action=802, node_id=book_node)
+            book_meta = self._parse_book_metadata(html, book_id)
+            meta_dict = {
+                "title": book_meta.title,
+                "category": book_meta.category,
+                "publisher": book_meta.publisher,
+                "place": book_meta.place,
+                "date": book_meta.date,
+                "notes": book_meta.notes,
+            }
 
-        # Discover chapters
-        logger.info(f"Discovering chapters for '{book_meta.title}'…")
-        chapters = await self._discover_chapters(hs, book_node)
+            # Discover chapters
+            logger.info(f"Discovering chapters for '{book_meta.title}'…")
+            chapters = await self._discover_chapters(hs, book_node)
 
-        if not chapters:
-            logger.warning(f"No chapters found for {book_id}")
-            return None
+            if not chapters:
+                logger.warning(f"No chapters found for {book_id}")
+                return None
 
-        logger.info(f"Found {len(chapters)} chapters, fetching text…")
+            logger.info(f"Found {len(chapters)} chapters, fetching text…")
 
-        # Fetch each chapter
-        total = len(chapters)
-        chapter_data: list[dict] = []
-        for i, ch in enumerate(chapters):
-            text = await self._fetch_chapter_text(hs, ch["node_id"])
-            if text:
-                chapter_data.append({
-                    "node_id": ch["node_id"],
-                    "title": ch.get("title") or text.get("title", f"Chapter {i+1}"),
-                    "breadcrumb": text.get("breadcrumb", ""),
-                    "pages": text.get("pages", []),
-                })
-                logger.info(
-                    f"  [{i+1}/{total}] {ch.get('title', ch['node_id'])}")
-            if progress_callback:
-                progress_callback(i + 1, total)
+            # Fetch each chapter
+            total = len(chapters)
+            chapter_data: list[dict] = []
+            for i, ch in enumerate(chapters):
+                text = await self._fetch_chapter_text(hs, ch["node_id"])
+                if text:
+                    chapter_data.append({
+                        "node_id": ch["node_id"],
+                        "title": ch.get("title") or text.get("title", f"Chapter {i+1}"),
+                        "breadcrumb": text.get("breadcrumb", ""),
+                        "pages": text.get("pages", []),
+                    })
+                    logger.info(
+                        f"  [{i+1}/{total}] {ch.get('title', ch['node_id'])}")
+                if progress_callback:
+                    progress_callback(i + 1, total)
 
-        if not chapter_data:
-            return None
+            if not chapter_data:
+                return None
 
-        parser = HanchiParser()
-        source_url = f"{self.BASE_URL}{cgi_path}"
-        return parser.parse_book(
-            chapter_data, meta_dict, book_id, source_url, index_id=index_id,
-        )
+            parser = HanchiParser()
+            source_url = f"{self.BASE_URL}{cgi_path}"
+            return parser.parse_book(
+                chapter_data, meta_dict, book_id, source_url, index_id=index_id,
+            )
 
     # ------------------------------------------------------------------
     # Incremental discovery & download (new API)
@@ -883,40 +979,40 @@ class HanchiAdapter(BaseSiteAdapter):
         cgi_slug, book_node = self._parse_book_id(book_id)
         cgi_path = self._slug_to_cgi_path(cgi_slug)
 
-        hs = await self._spawn_session(cgi_path)
-        logger.info(f"Hanchi session initialized (sid={hs.session_id})")
+        async with self._borrow_session(cgi_path) as hs:
+            logger.info(f"Hanchi session initialized (sid={hs.session_id})")
 
-        # Book metadata
-        html = await self._request(hs, action=802, node_id=book_node)
-        book_meta = self._parse_book_metadata(html, book_id)
+            # Book metadata
+            html = await self._request(hs, action=802, node_id=book_node)
+            book_meta = self._parse_book_metadata(html, book_id)
 
-        manifest = DownloadManifest(
-            book_id=book_id,
-            source_url=f"{self.BASE_URL}{cgi_path}",
-            source_site=self.site_id,
-            title=book_meta.title,
-            metadata={
-                "category": book_meta.category or "",
-                "publisher": book_meta.publisher or "",
-                "place": book_meta.place or "",
-                "date": book_meta.date or "",
-            },
-        )
+            manifest = DownloadManifest(
+                book_id=book_id,
+                source_url=f"{self.BASE_URL}{cgi_path}",
+                source_site=self.site_id,
+                title=book_meta.title,
+                metadata={
+                    "category": book_meta.category or "",
+                    "publisher": book_meta.publisher or "",
+                    "place": book_meta.place or "",
+                    "date": book_meta.date or "",
+                },
+            )
 
-        root = ManifestNode(
-            id=book_node,
-            title=book_meta.title,
-            node_type=NodeType.ROOT,
-            status=NodeStatus.DISCOVERED,
-            resource_kind=ResourceKind.TEXT,
-        )
+            root = ManifestNode(
+                id=book_node,
+                title=book_meta.title,
+                node_type=NodeType.ROOT,
+                status=NodeStatus.DISCOVERED,
+                resource_kind=ResourceKind.TEXT,
+            )
 
-        logger.info(f"Discovering structure for '{book_meta.title}' (depth={depth})…")
-        await self._expand_hanchi_node(hs, root, book_node, depth, progress_callback)
+            logger.info(f"Discovering structure for '{book_meta.title}' (depth={depth})…")
+            await self._expand_hanchi_node(hs, root, book_node, depth, progress_callback)
 
-        manifest.root = root
-        manifest.discovery_complete = (depth == -1)
-        return manifest
+            manifest.root = root
+            manifest.discovery_complete = (depth == -1)
+            return manifest
 
     async def _expand_hanchi_node(
         self, hs: HanchiSession, node: ManifestNode,
@@ -1063,11 +1159,10 @@ class HanchiAdapter(BaseSiteAdapter):
 
         cgi_slug, _ = self._parse_book_id(book_id)
         cgi_path = self._slug_to_cgi_path(cgi_slug)
-        hs = await self._spawn_session(cgi_path)
-
-        source_nid = node.source_data.get("node_id", node.id)
-        await self._expand_hanchi_node(hs, node, source_nid, depth, progress_callback)
-        return node
+        async with self._borrow_session(cgi_path) as hs:
+            source_nid = node.source_data.get("node_id", node.id)
+            await self._expand_hanchi_node(hs, node, source_nid, depth, progress_callback)
+            return node
 
     async def download_node(
         self, book_id: str, node: ManifestNode,

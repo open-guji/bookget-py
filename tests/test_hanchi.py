@@ -47,9 +47,28 @@ class TestHanchiAdapterURLParsing:
         url = "https://hanchi.ihp.sinica.edu.tw/ihpc/hanjiquery?@1^123^802^^^30001001@@999"
         assert self.adapter.extract_book_id(url) == "hanjiquery:30001001"
 
-    def test_extract_book_id_ttsweb(self):
-        url = "https://hanchi.ihp.sinica.edu.tw/ihpc/ttsweb?@1^123^802^^^30002001@@999"
-        assert self.adapter.extract_book_id(url) == "ttsweb:30002001"
+    def test_extract_book_id_hanji_licensed(self):
+        url = "https://hanchi.ihp.sinica.edu.tw/ihpc/hanji?@7^555^802^^^60002001000100020003@@4321"
+        assert self.adapter.extract_book_id(url) == "hanji:30002001"
+
+    def test_extract_book_id_hanjibooktp(self):
+        url = "https://hanchi.ihp.sinica.edu.tw/ihpc/hanjibooktp?@1^123^802^^^30002001@@999"
+        assert self.adapter.extract_book_id(url) == "hanjibooktp:30002001"
+
+    @pytest.mark.parametrize("url", [
+        "https://hanchi.ihp.sinica.edu.tw/ihpc/ttsweb?@hanji",
+        "https://hanchi.ihp.sinica.edu.tw/ihpc/ttswebquery?@hanjiquery",
+        "https://hanchi.ihp.sinica.edu.tw/ihpc/ttsweb?@1^123^802^^^30002001@@999",
+    ])
+    def test_extract_book_id_launcher_raises(self, url):
+        with pytest.raises(MetadataExtractionError, match="launcher"):
+            self.adapter.extract_book_id(url)
+
+    def test_extract_book_id_remembers_url_session(self):
+        url = "https://hanchi.ihp.sinica.edu.tw/ihpc/hanji?@7^555^802^^^30002001@@4321"
+        self.adapter.extract_book_id(url)
+        hs = self.adapter._seed_sessions["/ihpc/hanji"]
+        assert (hs.flag, hs.session_id, hs.checksum) == ("7", "555", "4321")
 
     def test_extract_book_id_spawn_url_raises(self):
         url = "https://hanchi.ihp.sinica.edu.tw/mqlc/hanjishilu?1:1440492097:10:/raid/ihp_ebook2/hanji/ttsweb.ini:::@SPAWN"
@@ -115,7 +134,13 @@ class TestSlugToCgiPath:
     def test_known_slugs(self):
         assert HanchiAdapter._slug_to_cgi_path("hanjishilu") == "/mqlc/hanjishilu"
         assert HanchiAdapter._slug_to_cgi_path("hanjiquery") == "/ihpc/hanjiquery"
-        assert HanchiAdapter._slug_to_cgi_path("ttsweb") == "/ihpc/ttsweb"
+        assert HanchiAdapter._slug_to_cgi_path("hanji") == "/ihpc/hanji"
+        assert HanchiAdapter._slug_to_cgi_path("hanjibooktp") == "/ihpc/hanjibooktp"
+
+    def test_launcher_slugs_are_not_programs(self):
+        for slug in ("ttsweb", "ttswebquery"):
+            with pytest.raises(MetadataExtractionError, match="Unknown"):
+                HanchiAdapter._slug_to_cgi_path(slug)
 
     def test_unknown_slug_raises(self):
         with pytest.raises(MetadataExtractionError, match="Unknown"):
@@ -223,6 +248,16 @@ class TestParseContentPage:
         assert result["title"] == "卷一"
         assert result["breadcrumb"] == "史／編年／明實錄／太祖／卷一(P.4)"
         assert self._get_all_paragraphs(result) == ["辛卯夏五月汝潁兵起", "壬辰春二月乙亥朔"]
+
+    def test_title_strips_lowercase_page_and_base_text_note(self):
+        """hanjiquery breadcrumbs: 「黃帝(p.1)..[底本：金陵書局本]」."""
+        html = '''
+        <a class=gobookmark>史／正史／史記／本紀　凡十二卷／卷一　五帝本紀第一／黃帝(p.1)..[底本：金陵書局本]</a>
+        <SPAN id=fontstyle><div>黃帝者</div></SPAN>
+        '''
+        result = HanchiAdapter._parse_content_page(html)
+        assert result["title"] == "黃帝"
+        assert "金陵書局本" in result["breadcrumb"]
 
     def test_strips_collation_notes(self):
         html = '''
@@ -514,12 +549,102 @@ class TestCGIConfig:
     def test_known_configs(self):
         assert "/mqlc/hanjishilu" in _CGI_CONFIGS
         assert "/ihpc/hanjiquery" in _CGI_CONFIGS
-        assert "/ihpc/ttsweb" in _CGI_CONFIGS
+        assert "/ihpc/hanji" in _CGI_CONFIGS
+        assert _CGI_CONFIGS["/ihpc/hanji"]["ttsweb_path"] == "/ihpc/ttsweb"
+        assert _CGI_CONFIGS["/ihpc/hanjiquery"]["ttsweb_path"] == "/ihpc/ttswebquery"
 
     def test_configs_have_required_keys(self):
         for path, cfg in _CGI_CONFIGS.items():
             assert "ttsweb_path" in cfg, f"{path} missing ttsweb_path"
             assert "ini_name" in cfg, f"{path} missing ini_name"
+
+
+# =====================================================================
+# Session spawning / reuse (offline, fake HTTP)
+# =====================================================================
+
+class _FakeResp:
+    def __init__(self, text):
+        self._text = text
+
+    async def __aenter__(self):
+        return self
+
+    async def __aexit__(self, *a):
+        return False
+
+    async def text(self):
+        return self._text
+
+
+class _FakeHTTP:
+    """Maps URL substrings to response bodies and records requests."""
+
+    def __init__(self, routes):
+        self.routes = routes
+        self.requested = []
+        self.closed = False
+
+    def get(self, url):
+        self.requested.append(url)
+        for key, body in self.routes.items():
+            if key in url:
+                return _FakeResp(body)
+        raise AssertionError(f"unexpected URL {url}")
+
+
+@pytest.mark.asyncio
+class TestSpawnSession:
+
+    async def test_single_slash_spawn_url_is_resolved(self):
+        """/ihpc/ttswebquery redirects to 'https:/ihpc/hanjiquery?...' (one slash)."""
+        adapter = HanchiAdapter()
+        http = _FakeHTTP({
+            "ttswebquery?@0:0:1:hanjiquery": (
+                "<meta http-equiv=Refresh content=\"0; URL='https:/ihpc/hanjiquery"
+                "?75:581528979:10:/raid/ihp_ebook/hanji/ttswebquery.ini:::@SPAWN'\">"),
+            "@SPAWN": "<a href=hanjiquery?@75^581528979^801^^^102^史@@1805784053>史</a>",
+        })
+        adapter._session = http
+        hs = await adapter._spawn_session("/ihpc/hanjiquery")
+        assert http.requested[1].startswith(
+            "https://hanchi.ihp.sinica.edu.tw/ihpc/hanjiquery?75:581528979")
+        assert (hs.flag, hs.session_id, hs.checksum) == ("75", "581528979", "1805784053")
+
+    async def test_licensed_login_form_gives_clear_error(self):
+        from bookget.exceptions import AdapterError
+        adapter = HanchiAdapter()
+        adapter._session = _FakeHTTP({
+            "ttsweb?@0:0:1:hanji": "請輸入帳號及密碼 <input name=_TTS_USERID>",
+        })
+        with pytest.raises(AdapterError, match="授權"):
+            await adapter._spawn_session("/ihpc/hanji")
+
+    async def test_server_open_db_failure_is_reported(self):
+        from bookget.exceptions import AdapterError
+        adapter = HanchiAdapter()
+        adapter._session = _FakeHTTP({
+            "ttsweb?@0:0:1:hanjibooktp":
+                "0:TTSWEB_OpenDB:failed:無法開啟資料庫:hanjibooktp:0, Return Code:3013",
+        })
+        with pytest.raises(AdapterError, match="TTSWEB_OpenDB"):
+            await adapter._spawn_session("/ihpc/hanjibooktp")
+
+    async def test_licensed_reuses_url_session_without_spawning(self):
+        adapter = HanchiAdapter()
+        adapter._session = _FakeHTTP({})  # any request would fail
+        adapter.extract_book_id(
+            "https://hanchi.ihp.sinica.edu.tw/ihpc/hanji?@7^555^802^^^30002001@@4321")
+        await adapter.warm_up_sessions("hanji:30002001", count=4)
+        hs = await adapter._acquire_session("/ihpc/hanji")
+        assert hs.session_id == "555"
+        # A second worker waits for the single session instead of spawning.
+        import asyncio
+        waiter = asyncio.ensure_future(adapter._acquire_session("/ihpc/hanji"))
+        await asyncio.sleep(0)
+        assert not waiter.done()
+        adapter._release_session("/ihpc/hanji", hs)
+        assert (await waiter) is hs
 
 
 # =====================================================================
