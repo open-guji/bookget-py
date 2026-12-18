@@ -583,6 +583,9 @@ class _FakeResp:
     async def text(self):
         return self._text
 
+    async def read(self):
+        return self._text.encode("utf-8")
+
 
 class _FakeHTTP:
     """Maps URL substrings to response bodies and records requests."""
@@ -652,6 +655,77 @@ class TestSpawnSession:
         assert not waiter.done()
         adapter._release_session("/ihpc/hanji", hs)
         assert (await waiter) is hs
+
+
+class _SeqHTTP:
+    """Returns queued bodies in order; records URLs."""
+
+    def __init__(self, bodies):
+        self.bodies = list(bodies)
+        self.requested = []
+        self.closed = False
+
+    def get(self, url):
+        self.requested.append(url)
+        return _FakeResp(self.bodies.pop(0))
+
+
+@pytest.fixture
+def no_sleep(monkeypatch):
+    slept = []
+
+    async def fake_sleep(sec):
+        slept.append(sec)
+
+    monkeypatch.setattr("bookget.adapters.other.hanchi.asyncio.sleep", fake_sleep)
+    return slept
+
+
+@pytest.mark.asyncio
+class TestRequestRecovery:
+
+    def _adapter(self, bodies):
+        from bookget.adapters.other.hanchi import HanchiSession
+        adapter = HanchiAdapter()
+        adapter._session = _SeqHTTP(bodies)
+        hs = HanchiSession(session_id="1", cgi_path="/ihpc/hanjiquery",
+                           flag="1", checksum="9")
+        return adapter, hs
+
+    async def test_throttle_backs_off_then_succeeds(self, no_sleep):
+        adapter, hs = self._adapter([
+            "流量控管中, 您暫時只能再讀取曾經瀏覽過的章節",
+            "<SPAN id=fontstyle>正文</SPAN>",
+        ])
+        html = await adapter._request(hs, 802, "60001")
+        assert "正文" in html
+        assert 15 in no_sleep
+
+    async def test_throttle_gives_up_with_error(self, no_sleep):
+        from bookget.adapters.other.hanchi import HanchiThrottled, _THROTTLE_BACKOFF
+        adapter, hs = self._adapter(
+            ["流量控管中"] * (len(_THROTTLE_BACKOFF) + 1))
+        with pytest.raises(HanchiThrottled):
+            await adapter._request(hs, 802, "60001")
+
+    async def test_session_closed_respawns(self, no_sleep, monkeypatch):
+        from bookget.adapters.other.hanchi import HanchiSession
+        adapter, hs = self._adapter(["Session closed!", "<p>ok</p>"])
+
+        async def fake_spawn(cgi_path):
+            return HanchiSession(session_id="2", cgi_path=cgi_path,
+                                 flag="5", checksum="7")
+        monkeypatch.setattr(adapter, "_spawn_session", fake_spawn)
+        html = await adapter._request(hs, 802, "60001")
+        assert html == "<p>ok</p>"
+        assert hs.session_id == "2"
+        assert "^2^802^" in adapter._session.requested[-1]
+
+    async def test_requests_on_one_session_are_paced(self, no_sleep):
+        adapter, hs = self._adapter(["<p>a</p>", "<p>b</p>"])
+        await adapter._request(hs, 802, "60001")
+        await adapter._request(hs, 802, "60002")
+        assert no_sleep and no_sleep[-1] > 3.5
 
 
 # =====================================================================
