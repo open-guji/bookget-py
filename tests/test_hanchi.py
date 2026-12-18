@@ -24,20 +24,20 @@ class TestHanchiAdapterURLParsing:
     def test_extract_book_id_chapter_level(self):
         """Chapter-level URLs should map back to book node."""
         url = "https://hanchi.ihp.sinica.edu.tw/mqlc/hanjishilu?@1^1440492097^802^^^60211001000500050002@@1795010443"
-        assert self.adapter.extract_book_id(url) == "hanjishilu:30211001"
+        assert self.adapter.extract_book_id(url) == "hanjishilu:60211001000500050002"
 
     def test_extract_book_id_volume_group_level(self):
         url = "https://hanchi.ihp.sinica.edu.tw/mqlc/hanjishilu?@1^123^802^^^402110010005@@999"
-        assert self.adapter.extract_book_id(url) == "hanjishilu:30211001"
+        assert self.adapter.extract_book_id(url) == "hanjishilu:402110010005"
 
     def test_extract_book_id_volume_level(self):
         url = "https://hanchi.ihp.sinica.edu.tw/mqlc/hanjishilu?@1^123^802^^^5021100100050005@@999"
-        assert self.adapter.extract_book_id(url) == "hanjishilu:30211001"
+        assert self.adapter.extract_book_id(url) == "hanjishilu:5021100100050005"
 
     def test_extract_book_id_with_extra_suffix(self):
         """URLs with extra ^N suffix (friendly print)."""
         url = "https://hanchi.ihp.sinica.edu.tw/mqlc/hanjishilu?@1^123^810^^^60211001000500050002^N@@999"
-        assert self.adapter.extract_book_id(url) == "hanjishilu:30211001"
+        assert self.adapter.extract_book_id(url) == "hanjishilu:60211001000500050002"
 
     def test_extract_book_id_with_fragment(self):
         url = "https://hanchi.ihp.sinica.edu.tw/mqlc/hanjishilu?@1^123^802^^^30211001@@999#top"
@@ -49,12 +49,12 @@ class TestHanchiAdapterURLParsing:
 
     def test_extract_book_id_hanji_licensed(self):
         url = "https://hanchi.ihp.sinica.edu.tw/ihpc/hanji?@7^555^802^^^60002001000100020003@@4321"
-        assert self.adapter.extract_book_id(url) == "hanji:30002001"
+        assert self.adapter.extract_book_id(url) == "hanji:60002001000100020003"
 
     def test_extract_book_id_hanji_host(self):
         url = "https://hanji.ihp.sinica.edu.tw/ihpc/hanjiquery?@1^1461337779^802^^^401010140001@@374273587#top"
         assert HanchiAdapter.can_handle(url)
-        assert self.adapter.extract_book_id(url) == "hanjiquery:30101014"
+        assert self.adapter.extract_book_id(url) == "hanjiquery:401010140001"
         assert self.adapter.BASE_URL == "https://hanji.ihp.sinica.edu.tw"
         assert HanchiAdapter.BASE_URL == "https://hanchi.ihp.sinica.edu.tw"
 
@@ -85,6 +85,11 @@ class TestHanchiAdapterURLParsing:
     def test_extract_book_id_no_node_raises(self):
         url = "https://hanchi.ihp.sinica.edu.tw/mqlc/hanjishilu?somegarbage"
         with pytest.raises(MetadataExtractionError, match="Could not extract"):
+            self.adapter.extract_book_id(url)
+
+    def test_extract_book_id_category_level_raises(self):
+        url = "https://hanchi.ihp.sinica.edu.tw/ihpc/hanjiquery?@75^581528979^801^^^102^史@@1805784053"
+        with pytest.raises(MetadataExtractionError, match="分類"):
             self.adapter.extract_book_id(url)
 
     def test_extract_book_id_unknown_cgi_raises(self):
@@ -464,6 +469,19 @@ class TestParseFriendlyPrint:
     def test_returns_none_without_fontstyle(self):
         html = '<font style="color:#0066CC">標題</font><p>沒有fontstyle</p>'
         assert HanchiAdapter._parse_friendly_print(html) is None
+
+
+class TestParseBookMetadataSection:
+
+    def test_section_title_includes_book(self):
+        html = "<a class=gobookmark>經／十三經／斷句十三經經文／周易(p.1)..[底本：阮刻本]</a>"
+        meta = HanchiAdapter._parse_book_metadata(html, "hanjiquery:401010140001")
+        assert meta.title == "斷句十三經經文·周易"
+
+    def test_book_title_unchanged(self):
+        html = "<a class=gobookmark>史／編年／明實錄(P.1)</a>"
+        meta = HanchiAdapter._parse_book_metadata(html, "hanjishilu:30211001")
+        assert meta.title == "明實錄"
 
 
 class TestParseBookMetadata:

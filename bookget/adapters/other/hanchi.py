@@ -196,8 +196,13 @@ class HanchiAdapter(BaseSiteAdapter):
         match = re.search(r'\^\^\^(\d+)', query)
         if match:
             node_id = match.group(1)
-            book_node = self._node_to_book_node(node_id)
-            return f"{cgi_slug}:{book_node}"
+            if int(node_id[0]) < 3:
+                raise MetadataExtractionError(
+                    f"{url} 指向的是分類（部／類），不是具體的書。"
+                    "請在書目樹裏打開要下載的書、篇或章後再複製網址。")
+            # Keep the exact level the user opened: a 篇／卷／章 URL downloads
+            # only that subtree, not the whole book.
+            return f"{cgi_slug}:{node_id}"
 
         # SPAWN URL: {flag}:{sid}:{action}:{ini}:::@SPAWN — no node
         if "@SPAWN" in query:
@@ -908,8 +913,16 @@ class HanchiAdapter(BaseSiteAdapter):
             metadata.category = breadcrumb
             parts = breadcrumb.split("／")
             raw_title = parts[-1].strip() if parts else ""
-            # Remove page marker
-            metadata.title = re.sub(r'\s*\(P\.\d+\)\s*$', '', raw_title)
+            # Remove page marker / base-text note: 「周易(p.1)..[底本：…]」
+            strip = lambda t: re.sub(r'\s*\([Pp]\.[^)]*\).*$', '', t).strip()  # noqa: E731
+            metadata.title = strip(raw_title)
+            # Below book level (prefix 4+), name it 「書名·篇名…」 so the
+            # output folder says which part of the book it holds.
+            _, _, node = book_id.partition(":")
+            below = int(node[0]) - 3 if node[:1].isdigit() else 0
+            if below > 0 and len(parts) > below:
+                metadata.title = "·".join(
+                    strip(p) for p in parts[-(below + 1):])
 
         # Publisher info from  <img ...imgbook... title='出版地 : 出版者, 年代，校勘'>
         pub_match = re.search(r"<img[^>]*imgbook[^>]*title='([^']+)'", html)
@@ -1067,6 +1080,16 @@ class HanchiAdapter(BaseSiteAdapter):
 
             logger.info(f"Discovering structure for '{book_meta.title}' (depth={depth})…")
             await self._expand_hanchi_node(hs, root, book_node, depth, progress_callback)
+            if not root.children:
+                # URL pointed at a single chapter: download just that page.
+                root.children.append(ManifestNode(
+                    id=f"{book_node}_self",
+                    title=book_meta.title,
+                    node_type=NodeType.CHAPTER,
+                    status=NodeStatus.DISCOVERED,
+                    resource_kind=ResourceKind.TEXT,
+                    source_data={"node_id": book_node},
+                ))
 
             manifest.root = root
             manifest.discovery_complete = (depth == -1)
