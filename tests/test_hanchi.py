@@ -949,3 +949,51 @@ class TestHanchiLiveIntegration:
             assert len(text["pages"]) > 0
         finally:
             await adapter.close()
+
+
+@pytest.mark.asyncio
+async def test_expanded_sections_are_not_expanded_twice(monkeypatch):
+    """Expanding a section must clear its expandable flag, otherwise
+    download_incremental's auto-expand appends every child a second time."""
+    from bookget.adapters.other.hanchi import HanchiSession
+    from bookget.models.manifest import ManifestNode, NodeType, NodeStatus
+
+    def link(nid, title, expandable):
+        s = (f'<a href=hanjiquery?@1^1^802^^^{nid}@@5 class=booktree0>'
+             f'<font class=tree>{title}</font></a>')
+        if expandable:
+            s += f'<a href=hanjiquery?@1^1^801^^^{nid}^x@@5>+</a>'
+        return s
+
+    tree = {
+        "4010101": link("5010101001", "虞書", True),
+        "5010101001": link("6010101001001", "堯典", False)
+                      + link("6010101001002", "舜典", False),
+    }
+    calls = []
+
+    async def fake_request(hs, action, node_id="", extra="", max_retries=3):
+        calls.append((action, node_id))
+        return tree.get(node_id, "")
+
+    async def no_own_content(*a, **k):
+        return False
+
+    adapter = HanchiAdapter()
+    adapter.config = None
+    monkeypatch.setattr(adapter, "_request", fake_request)
+    monkeypatch.setattr(adapter, "_parent_has_own_content", no_own_content)
+    monkeypatch.setattr(adapter, "_get_request_delay", lambda: 0)
+    hs = HanchiSession(session_id="1", cgi_path="/ihpc/hanjiquery",
+                       flag="1", checksum="5")
+    root = ManifestNode(id="4010101", title="尚書", node_type=NodeType.SECTION,
+                        status=NodeStatus.PENDING, expandable=True)
+
+    await adapter._expand_hanchi_node(hs, root, "4010101", -1)
+    await adapter._expand_hanchi_node(hs, root, "4010101", -1)  # no-op
+
+    section = root.children[0]
+    assert not root.expandable and not section.expandable
+    assert [c.title for c in section.children] == ["堯典", "舜典"]
+    assert len(root.children) == 1
+    assert calls.count((801, "5010101001")) == 1

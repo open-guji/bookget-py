@@ -1078,6 +1078,8 @@ class HanchiAdapter(BaseSiteAdapter):
         progress_callback: Callable = None,
     ):
         """Expand a Hanchi tree node to discover its children."""
+        if node.children and not node.expandable:
+            return  # already expanded
         if remaining_depth == 0:
             node.expandable = True
             return
@@ -1167,6 +1169,10 @@ class HanchiAdapter(BaseSiteAdapter):
         node.text_count = sum(1 for n in leaves if n.id != node.id)
         if node.children:
             node.status = NodeStatus.DISCOVERED
+            # Fully expanded: callers walking the tree (download_incremental's
+            # auto-expand) must not expand it again — that appended every
+            # child a second time and doubled the download.
+            node.expandable = False
 
     async def _parent_has_own_content(
         self, hs: HanchiSession, parent_nid: str, first_child_nid: str,

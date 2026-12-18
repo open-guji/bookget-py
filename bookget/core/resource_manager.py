@@ -1,6 +1,7 @@
 # Resource Manager - Main orchestrator for downloading resources
 
 import asyncio
+import os
 import re
 from datetime import datetime, timezone
 from pathlib import Path
@@ -553,10 +554,14 @@ class ResourceManager:
 
             manifest_path = node_dir / self.MANIFEST_FILENAME
             node_dir.mkdir(parents=True, exist_ok=True)
-            manifest_path.write_text(
+            # Write-then-rename so an interrupted run (Ctrl+C) never leaves
+            # a truncated manifest behind.
+            tmp_path = manifest_path.with_name(manifest_path.name + ".tmp")
+            tmp_path.write_text(
                 json.dumps(sub_manifest.to_shallow_dict(), ensure_ascii=False, indent=2),
                 encoding="utf-8",
             )
+            os.replace(tmp_path, manifest_path)
 
             for child in node.children:
                 if child.children:
