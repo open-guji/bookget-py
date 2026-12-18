@@ -51,6 +51,13 @@ class TestHanchiAdapterURLParsing:
         url = "https://hanchi.ihp.sinica.edu.tw/ihpc/hanji?@7^555^802^^^60002001000100020003@@4321"
         assert self.adapter.extract_book_id(url) == "hanji:30002001"
 
+    def test_extract_book_id_hanji_host(self):
+        url = "https://hanji.ihp.sinica.edu.tw/ihpc/hanjiquery?@1^1461337779^802^^^401010140001@@374273587#top"
+        assert HanchiAdapter.can_handle(url)
+        assert self.adapter.extract_book_id(url) == "hanjiquery:30101014"
+        assert self.adapter.BASE_URL == "https://hanji.ihp.sinica.edu.tw"
+        assert HanchiAdapter.BASE_URL == "https://hanchi.ihp.sinica.edu.tw"
+
     def test_extract_book_id_hanjibooktp(self):
         url = "https://hanchi.ihp.sinica.edu.tw/ihpc/hanjibooktp?@1^123^802^^^30002001@@999"
         assert self.adapter.extract_book_id(url) == "hanjibooktp:30002001"

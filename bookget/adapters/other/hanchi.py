@@ -102,7 +102,8 @@ class HanchiAdapter(BaseSiteAdapter):
 
     site_name = "漢籍全文資料庫 (Hanchi)"
     site_id = "hanchi"
-    site_domains = ["hanchi.ihp.sinica.edu.tw"]
+    # Same TTS server is reachable under both host names.
+    site_domains = ["hanchi.ihp.sinica.edu.tw", "hanji.ihp.sinica.edu.tw"]
 
     supports_iiif = False
     supports_images = False
@@ -155,6 +156,11 @@ class HanchiAdapter(BaseSiteAdapter):
         """
         parsed = urlparse(url)
         cgi_slug = parsed.path.rsplit("/", 1)[-1]
+        host = (parsed.hostname or "").lower()
+        if host in self.site_domains:
+            # Stay on the host the user came from: sessions in their URL
+            # (and licensed-IP checks) belong to that host.
+            self.BASE_URL = f"https://{host}"
 
         if cgi_slug in _LAUNCHERS:
             raise MetadataExtractionError(
