@@ -249,6 +249,16 @@ class TestParseContentPage:
         assert result["breadcrumb"] == "史／編年／明實錄／太祖／卷一(P.4)"
         assert self._get_all_paragraphs(result) == ["辛卯夏五月汝潁兵起", "壬辰春二月乙亥朔"]
 
+    def test_title_strips_lowercase_page_and_base_text_note(self):
+        """hanjiquery breadcrumbs: 「黃帝(p.1)..[底本：金陵書局本]」."""
+        html = '''
+        <a class=gobookmark>史／正史／史記／本紀　凡十二卷／卷一　五帝本紀第一／黃帝(p.1)..[底本：金陵書局本]</a>
+        <SPAN id=fontstyle><div>黃帝者</div></SPAN>
+        '''
+        result = HanchiAdapter._parse_content_page(html)
+        assert result["title"] == "黃帝"
+        assert "金陵書局本" in result["breadcrumb"]
+
     def test_strips_collation_notes(self):
         html = '''
         <a class=gobookmark>史／明實錄／太祖(P.1)</a>

@@ -779,7 +779,7 @@ class HanchiAdapter(BaseSiteAdapter):
             result["breadcrumb"] = breadcrumb
             parts = breadcrumb.split("／")
             chapter_title = parts[-1].strip() if parts else ""
-            chapter_title = re.sub(r'\s*\(P\.[^)]*\)\s*$', '', chapter_title)
+            chapter_title = re.sub(r'\s*\([Pp]\.[^)]*\).*$', '', chapter_title)
             result["title"] = chapter_title
 
         # Text content in <SPAN id=fontstyle> … </SPAN>
@@ -817,7 +817,7 @@ class HanchiAdapter(BaseSiteAdapter):
                 result["breadcrumb"] = breadcrumb
                 parts = breadcrumb.split("／")
                 chapter_title = parts[-1].strip() if parts else ""
-                chapter_title = re.sub(r'\s*\(P\.[^)]*\)\s*$', '', chapter_title)
+                chapter_title = re.sub(r'\s*\([Pp]\.[^)]*\).*$', '', chapter_title)
                 result["title"] = chapter_title
 
         fontstyle_match = re.search(
