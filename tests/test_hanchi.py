@@ -24,20 +24,20 @@ class TestHanchiAdapterURLParsing:
     def test_extract_book_id_chapter_level(self):
         """Chapter-level URLs should map back to book node."""
         url = "https://hanchi.ihp.sinica.edu.tw/mqlc/hanjishilu?@1^1440492097^802^^^60211001000500050002@@1795010443"
-        assert self.adapter.extract_book_id(url) == "hanjishilu:30211001"
+        assert self.adapter.extract_book_id(url) == "hanjishilu:60211001000500050002"
 
     def test_extract_book_id_volume_group_level(self):
         url = "https://hanchi.ihp.sinica.edu.tw/mqlc/hanjishilu?@1^123^802^^^402110010005@@999"
-        assert self.adapter.extract_book_id(url) == "hanjishilu:30211001"
+        assert self.adapter.extract_book_id(url) == "hanjishilu:402110010005"
 
     def test_extract_book_id_volume_level(self):
         url = "https://hanchi.ihp.sinica.edu.tw/mqlc/hanjishilu?@1^123^802^^^5021100100050005@@999"
-        assert self.adapter.extract_book_id(url) == "hanjishilu:30211001"
+        assert self.adapter.extract_book_id(url) == "hanjishilu:5021100100050005"
 
     def test_extract_book_id_with_extra_suffix(self):
         """URLs with extra ^N suffix (friendly print)."""
         url = "https://hanchi.ihp.sinica.edu.tw/mqlc/hanjishilu?@1^123^810^^^60211001000500050002^N@@999"
-        assert self.adapter.extract_book_id(url) == "hanjishilu:30211001"
+        assert self.adapter.extract_book_id(url) == "hanjishilu:60211001000500050002"
 
     def test_extract_book_id_with_fragment(self):
         url = "https://hanchi.ihp.sinica.edu.tw/mqlc/hanjishilu?@1^123^802^^^30211001@@999#top"
@@ -49,7 +49,14 @@ class TestHanchiAdapterURLParsing:
 
     def test_extract_book_id_hanji_licensed(self):
         url = "https://hanchi.ihp.sinica.edu.tw/ihpc/hanji?@7^555^802^^^60002001000100020003@@4321"
-        assert self.adapter.extract_book_id(url) == "hanji:30002001"
+        assert self.adapter.extract_book_id(url) == "hanji:60002001000100020003"
+
+    def test_extract_book_id_hanji_host(self):
+        url = "https://hanji.ihp.sinica.edu.tw/ihpc/hanjiquery?@1^1461337779^802^^^401010140001@@374273587#top"
+        assert HanchiAdapter.can_handle(url)
+        assert self.adapter.extract_book_id(url) == "hanjiquery:401010140001"
+        assert self.adapter.BASE_URL == "https://hanji.ihp.sinica.edu.tw"
+        assert HanchiAdapter.BASE_URL == "https://hanchi.ihp.sinica.edu.tw"
 
     def test_extract_book_id_hanjibooktp(self):
         url = "https://hanchi.ihp.sinica.edu.tw/ihpc/hanjibooktp?@1^123^802^^^30002001@@999"
@@ -78,6 +85,11 @@ class TestHanchiAdapterURLParsing:
     def test_extract_book_id_no_node_raises(self):
         url = "https://hanchi.ihp.sinica.edu.tw/mqlc/hanjishilu?somegarbage"
         with pytest.raises(MetadataExtractionError, match="Could not extract"):
+            self.adapter.extract_book_id(url)
+
+    def test_extract_book_id_category_level_raises(self):
+        url = "https://hanchi.ihp.sinica.edu.tw/ihpc/hanjiquery?@75^581528979^801^^^102^史@@1805784053"
+        with pytest.raises(MetadataExtractionError, match="分類"):
             self.adapter.extract_book_id(url)
 
     def test_extract_book_id_unknown_cgi_raises(self):
@@ -459,6 +471,19 @@ class TestParseFriendlyPrint:
         assert HanchiAdapter._parse_friendly_print(html) is None
 
 
+class TestParseBookMetadataSection:
+
+    def test_section_title_includes_book(self):
+        html = "<a class=gobookmark>經／十三經／斷句十三經經文／周易(p.1)..[底本：阮刻本]</a>"
+        meta = HanchiAdapter._parse_book_metadata(html, "hanjiquery:401010140001")
+        assert meta.title == "斷句十三經經文·周易"
+
+    def test_book_title_unchanged(self):
+        html = "<a class=gobookmark>史／編年／明實錄(P.1)</a>"
+        meta = HanchiAdapter._parse_book_metadata(html, "hanjishilu:30211001")
+        assert meta.title == "明實錄"
+
+
 class TestParseBookMetadata:
     """Tests for _parse_book_metadata static method."""
 
@@ -576,6 +601,9 @@ class _FakeResp:
     async def text(self):
         return self._text
 
+    async def read(self):
+        return self._text.encode("utf-8")
+
 
 class _FakeHTTP:
     """Maps URL substrings to response bodies and records requests."""
@@ -645,6 +673,92 @@ class TestSpawnSession:
         assert not waiter.done()
         adapter._release_session("/ihpc/hanji", hs)
         assert (await waiter) is hs
+
+
+class _SeqHTTP:
+    """Returns queued bodies in order; records URLs."""
+
+    def __init__(self, bodies):
+        self.bodies = list(bodies)
+        self.requested = []
+        self.closed = False
+
+    def get(self, url):
+        self.requested.append(url)
+        return _FakeResp(self.bodies.pop(0))
+
+
+@pytest.fixture
+def no_sleep(monkeypatch):
+    slept = []
+
+    async def fake_sleep(sec):
+        slept.append(sec)
+
+    monkeypatch.setattr("bookget.adapters.other.hanchi.asyncio.sleep", fake_sleep)
+    return slept
+
+
+@pytest.mark.asyncio
+class TestRequestRecovery:
+
+    def _adapter(self, bodies):
+        from bookget.adapters.other.hanchi import HanchiSession
+        adapter = HanchiAdapter()
+        adapter._session = _SeqHTTP(bodies)
+        hs = HanchiSession(session_id="1", cgi_path="/ihpc/hanjiquery",
+                           flag="1", checksum="9")
+        return adapter, hs
+
+    async def test_throttle_backs_off_then_succeeds(self, no_sleep):
+        adapter, hs = self._adapter([
+            "流量控管中, 您暫時只能再讀取曾經瀏覽過的章節",
+            "<SPAN id=fontstyle>正文</SPAN>",
+        ])
+        html = await adapter._request(hs, 802, "60001")
+        assert "正文" in html
+        assert 15 in no_sleep
+
+    async def test_throttle_gives_up_with_error(self, no_sleep):
+        from bookget.adapters.other.hanchi import HanchiThrottled, _THROTTLE_BACKOFF
+        adapter, hs = self._adapter(
+            ["流量控管中"] * (len(_THROTTLE_BACKOFF) + 1))
+        with pytest.raises(HanchiThrottled):
+            await adapter._request(hs, 802, "60001")
+
+    async def test_session_closed_respawns(self, no_sleep, monkeypatch):
+        from bookget.adapters.other.hanchi import HanchiSession
+        adapter, hs = self._adapter(["Session closed!", "<p>ok</p>"])
+
+        async def fake_spawn(cgi_path):
+            return HanchiSession(session_id="2", cgi_path=cgi_path,
+                                 flag="5", checksum="7")
+        monkeypatch.setattr(adapter, "_spawn_session", fake_spawn)
+        html = await adapter._request(hs, 802, "60001")
+        assert html == "<p>ok</p>"
+        assert hs.session_id == "2"
+        assert "^2^802^" in adapter._session.requested[-1]
+
+    async def test_reflesh_redirect_page_counts_as_expired(self, no_sleep, monkeypatch):
+        from bookget.adapters.other.hanchi import HanchiSession
+        adapter, hs = self._adapter([
+            "<HTML><HEAD><TITLE>RefleshHtml</TITLE><meta http-equiv=Refresh "
+            "content='0; URL=/ihpc/ttsweb?@hanji'></HEAD></HTML>",
+            "<p>ok</p>",
+        ])
+
+        async def fake_spawn(cgi_path):
+            return HanchiSession(session_id="3", cgi_path=cgi_path,
+                                 flag="1", checksum="1")
+        monkeypatch.setattr(adapter, "_spawn_session", fake_spawn)
+        assert await adapter._request(hs, 802, "60001") == "<p>ok</p>"
+        assert hs.session_id == "3"
+
+    async def test_requests_on_one_session_are_paced(self, no_sleep):
+        adapter, hs = self._adapter(["<p>a</p>", "<p>b</p>"])
+        await adapter._request(hs, 802, "60001")
+        await adapter._request(hs, 802, "60002")
+        assert no_sleep and no_sleep[-1] > 3.5
 
 
 # =====================================================================
@@ -853,3 +967,51 @@ class TestHanchiLiveIntegration:
             assert len(text["pages"]) > 0
         finally:
             await adapter.close()
+
+
+@pytest.mark.asyncio
+async def test_expanded_sections_are_not_expanded_twice(monkeypatch):
+    """Expanding a section must clear its expandable flag, otherwise
+    download_incremental's auto-expand appends every child a second time."""
+    from bookget.adapters.other.hanchi import HanchiSession
+    from bookget.models.manifest import ManifestNode, NodeType, NodeStatus
+
+    def link(nid, title, expandable):
+        s = (f'<a href=hanjiquery?@1^1^802^^^{nid}@@5 class=booktree0>'
+             f'<font class=tree>{title}</font></a>')
+        if expandable:
+            s += f'<a href=hanjiquery?@1^1^801^^^{nid}^x@@5>+</a>'
+        return s
+
+    tree = {
+        "4010101": link("5010101001", "虞書", True),
+        "5010101001": link("6010101001001", "堯典", False)
+                      + link("6010101001002", "舜典", False),
+    }
+    calls = []
+
+    async def fake_request(hs, action, node_id="", extra="", max_retries=3):
+        calls.append((action, node_id))
+        return tree.get(node_id, "")
+
+    async def no_own_content(*a, **k):
+        return False
+
+    adapter = HanchiAdapter()
+    adapter.config = None
+    monkeypatch.setattr(adapter, "_request", fake_request)
+    monkeypatch.setattr(adapter, "_parent_has_own_content", no_own_content)
+    monkeypatch.setattr(adapter, "_get_request_delay", lambda: 0)
+    hs = HanchiSession(session_id="1", cgi_path="/ihpc/hanjiquery",
+                       flag="1", checksum="5")
+    root = ManifestNode(id="4010101", title="尚書", node_type=NodeType.SECTION,
+                        status=NodeStatus.PENDING, expandable=True)
+
+    await adapter._expand_hanchi_node(hs, root, "4010101", -1)
+    await adapter._expand_hanchi_node(hs, root, "4010101", -1)  # no-op
+
+    section = root.children[0]
+    assert not root.expandable and not section.expandable
+    assert [c.title for c in section.children] == ["堯典", "舜典"]
+    assert len(root.children) == 1
+    assert calls.count((801, "5010101001")) == 1

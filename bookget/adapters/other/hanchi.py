@@ -34,6 +34,8 @@ class HanchiSession:
     cgi_path: str
     flag: str
     checksum: str
+    # monotonic time of the last request on this session (for pacing)
+    last_request: float = 0.0
 
 
 # Known CGI reading programs and how to start a session for each.
@@ -75,6 +77,22 @@ _CGI_CONFIGS: Dict[str, Dict[str, str]] = {
     },
 }
 
+# The server throttles per session: reading faster than about one page every
+# 4 s returns 「流量控管中, 您暫時只能再讀取曾經瀏覽過的章節」 instead of the page
+# (measured 2026-12-18: 4 s x 3 sessions = 30/30 ok, 2 s = intermittent).
+_MIN_SESSION_INTERVAL = 4.0
+_THROTTLE_MARK = "流量控管"
+_THROTTLE_BACKOFF = (15, 30, 60, 120, 240)
+# Markers of a dead session: re-spawn and retry.
+# An expired sid can also come back as a tiny Refresh page titled
+# "RefleshHtml" that bounces to the launcher (seen 2026-12-18).
+_EXPIRED_MARKS = ("@SPAWN", "連線逾時", "Session closed", "RefleshHtml")
+
+
+class HanchiThrottled(AdapterError):
+    """Server kept answering 流量控管 after all back-off retries."""
+
+
 # Launcher programs: entry points only, never carry a book node.
 _LAUNCHERS = {"ttsweb", "ttswebquery"}
 
@@ -102,7 +120,8 @@ class HanchiAdapter(BaseSiteAdapter):
 
     site_name = "漢籍全文資料庫 (Hanchi)"
     site_id = "hanchi"
-    site_domains = ["hanchi.ihp.sinica.edu.tw"]
+    # Same TTS server is reachable under both host names.
+    site_domains = ["hanchi.ihp.sinica.edu.tw", "hanji.ihp.sinica.edu.tw"]
 
     supports_iiif = False
     supports_images = False
@@ -155,6 +174,11 @@ class HanchiAdapter(BaseSiteAdapter):
         """
         parsed = urlparse(url)
         cgi_slug = parsed.path.rsplit("/", 1)[-1]
+        host = (parsed.hostname or "").lower()
+        if host in self.site_domains:
+            # Stay on the host the user came from: sessions in their URL
+            # (and licensed-IP checks) belong to that host.
+            self.BASE_URL = f"https://{host}"
 
         if cgi_slug in _LAUNCHERS:
             raise MetadataExtractionError(
@@ -172,8 +196,13 @@ class HanchiAdapter(BaseSiteAdapter):
         match = re.search(r'\^\^\^(\d+)', query)
         if match:
             node_id = match.group(1)
-            book_node = self._node_to_book_node(node_id)
-            return f"{cgi_slug}:{book_node}"
+            if int(node_id[0]) < 3:
+                raise MetadataExtractionError(
+                    f"{url} 指向的是分類（部／類），不是具體的書。"
+                    "請在書目樹裏打開要下載的書、篇或章後再複製網址。")
+            # Keep the exact level the user opened: a 篇／卷／章 URL downloads
+            # only that subtree, not the whole book.
+            return f"{cgi_slug}:{node_id}"
 
         # SPAWN URL: {flag}:{sid}:{action}:{ini}:::@SPAWN — no node
         if "@SPAWN" in query:
@@ -402,55 +431,89 @@ class HanchiAdapter(BaseSiteAdapter):
         except UnicodeDecodeError:
             return raw.decode("utf-8", errors="replace")
 
+    async def _pace(self, hs: HanchiSession) -> None:
+        """Keep at least _MIN_SESSION_INTERVAL between requests on *hs*."""
+        import time as _time
+        wait = hs.last_request + _MIN_SESSION_INTERVAL - _time.monotonic()
+        if wait > 0:
+            await asyncio.sleep(wait)
+        hs.last_request = _time.monotonic()
+
+    async def _renew_session(self, hs: HanchiSession) -> None:
+        """Replace a dead session in place (raises for licensed programs)."""
+        logger.info("Hanchi session expired, re-initializing…")
+        new = await self._spawn_session(hs.cgi_path)
+        hs.session_id = new.session_id
+        hs.checksum = new.checksum
+        hs.flag = new.flag
+
     async def _request(self, hs: HanchiSession, action: int,
                        node_id: str = "", extra: str = "",
                        max_retries: int = 3) -> str:
-        """Make a request with automatic session-expiry recovery and retry.
+        """Make a paced request with session-expiry and throttle recovery.
+
+        * network errors: retried *max_retries* times;
+        * dead session (SPAWN page / 連線逾時 / Session closed): re-spawned
+          once per call;
+        * 流量控管 (throttled): backs off per _THROTTLE_BACKOFF, then raises
+          HanchiThrottled instead of returning the notice as if it were
+          (empty) content.
 
         Returns the HTML response body.
         """
         import time as _time
         session = await self.get_session()
+        net_errors = 0
+        renewed = False
+        throttles = 0
 
-        for attempt in range(max_retries):
+        while True:
             url = self._build_url(hs, action, node_id, extra)
+            await self._pace(hs)
             try:
                 t0 = _time.monotonic()
                 async with session.get(url) as response:
                     html = await self._read_response(response)
-                elapsed = _time.monotonic() - t0
-                logger.debug(
-                    f"[sid={hs.session_id[-6:]}] "
-                    f"action={action} node={node_id} "
-                    f"status={response.status} "
-                    f"{elapsed:.2f}s {len(html)}bytes"
-                )
-
-                # Detect session timeout (server may redirect to a SPAWN page).
-                if "@SPAWN" in html or "連線逾時" in html:
-                    logger.info("Hanchi session expired, re-initializing…")
-                    new = await self._spawn_session(hs.cgi_path)
-                    hs.session_id = new.session_id
-                    hs.checksum = new.checksum
-                    hs.flag = new.flag
-
-                    url = self._build_url(hs, action, node_id, extra)
-                    async with session.get(url) as response:
-                        html = await self._read_response(response)
-
-                self._update_checksum(hs, html)
-                return html
-
+                status = getattr(response, "status", 0)
             except (aiohttp.ClientError, asyncio.TimeoutError) as e:
-                if attempt < max_retries - 1:
-                    wait = (attempt + 1) * 5
-                    logger.warning(
-                        f"Request failed (attempt {attempt+1}/{max_retries}): {e}, "
-                        f"retrying in {wait}s…")
-                    await asyncio.sleep(wait)
-                else:
+                net_errors += 1
+                if net_errors >= max_retries:
                     logger.error(f"Request failed after {max_retries} attempts: {e}")
                     raise
+                wait = net_errors * 5
+                logger.warning(
+                    f"Request failed (attempt {net_errors}/{max_retries}): {e}, "
+                    f"retrying in {wait}s…")
+                await asyncio.sleep(wait)
+                continue
+
+            logger.debug(
+                f"[sid={hs.session_id[-6:]}] action={action} node={node_id} "
+                f"status={status} {_time.monotonic() - t0:.2f}s {len(html)}bytes"
+            )
+
+            if any(m in html for m in _EXPIRED_MARKS):
+                if renewed:
+                    raise AdapterError(
+                        f"漢籍 session 重建後仍無效 (action={action} node={node_id})")
+                await self._renew_session(hs)
+                renewed = True
+                continue
+
+            if _THROTTLE_MARK in html:
+                if throttles >= len(_THROTTLE_BACKOFF):
+                    raise HanchiThrottled(
+                        f"漢籍伺服器持續流量控管 (node={node_id})，請稍後再試")
+                wait = _THROTTLE_BACKOFF[throttles]
+                throttles += 1
+                logger.warning(
+                    f"漢籍伺服器流量控管，{wait}s 後重試 "
+                    f"({throttles}/{len(_THROTTLE_BACKOFF)}) node={node_id}")
+                await asyncio.sleep(wait)
+                continue
+
+            self._update_checksum(hs, html)
+            return html
 
     # ------------------------------------------------------------------
     # Tree traversal — discover all text-bearing nodes
@@ -850,8 +913,16 @@ class HanchiAdapter(BaseSiteAdapter):
             metadata.category = breadcrumb
             parts = breadcrumb.split("／")
             raw_title = parts[-1].strip() if parts else ""
-            # Remove page marker
-            metadata.title = re.sub(r'\s*\(P\.\d+\)\s*$', '', raw_title)
+            # Remove page marker / base-text note: 「周易(p.1)..[底本：…]」
+            strip = lambda t: re.sub(r'\s*\([Pp]\.[^)]*\).*$', '', t).strip()  # noqa: E731
+            metadata.title = strip(raw_title)
+            # Below book level (prefix 4+), name it 「書名·篇名…」 so the
+            # output folder says which part of the book it holds.
+            _, _, node = book_id.partition(":")
+            below = int(node[0]) - 3 if node[:1].isdigit() else 0
+            if below > 0 and len(parts) > below:
+                metadata.title = "·".join(
+                    strip(p) for p in parts[-(below + 1):])
 
         # Publisher info from  <img ...imgbook... title='出版地 : 出版者, 年代，校勘'>
         pub_match = re.search(r"<img[^>]*imgbook[^>]*title='([^']+)'", html)
@@ -1009,6 +1080,16 @@ class HanchiAdapter(BaseSiteAdapter):
 
             logger.info(f"Discovering structure for '{book_meta.title}' (depth={depth})…")
             await self._expand_hanchi_node(hs, root, book_node, depth, progress_callback)
+            if not root.children:
+                # URL pointed at a single chapter: download just that page.
+                root.children.append(ManifestNode(
+                    id=f"{book_node}_self",
+                    title=book_meta.title,
+                    node_type=NodeType.CHAPTER,
+                    status=NodeStatus.DISCOVERED,
+                    resource_kind=ResourceKind.TEXT,
+                    source_data={"node_id": book_node},
+                ))
 
             manifest.root = root
             manifest.discovery_complete = (depth == -1)
@@ -1020,6 +1101,8 @@ class HanchiAdapter(BaseSiteAdapter):
         progress_callback: Callable = None,
     ):
         """Expand a Hanchi tree node to discover its children."""
+        if node.children and not node.expandable:
+            return  # already expanded
         if remaining_depth == 0:
             node.expandable = True
             return
@@ -1109,6 +1192,10 @@ class HanchiAdapter(BaseSiteAdapter):
         node.text_count = sum(1 for n in leaves if n.id != node.id)
         if node.children:
             node.status = NodeStatus.DISCOVERED
+            # Fully expanded: callers walking the tree (download_incremental's
+            # auto-expand) must not expand it again — that appended every
+            # child a second time and doubled the download.
+            node.expandable = False
 
     async def _parent_has_own_content(
         self, hs: HanchiSession, parent_nid: str, first_child_nid: str,
@@ -1188,12 +1275,12 @@ class HanchiAdapter(BaseSiteAdapter):
 
         source_url = self._build_url(hs, 802, source_nid)
         t_req = _time.monotonic()
-        html = await self._request(hs, action=802, node_id=source_nid)
-        req_ms = (_time.monotonic() - t_req) * 1000
         try:
+            html = await self._request(hs, action=802, node_id=source_nid)
+            req_ms = (_time.monotonic() - t_req) * 1000
             text = self._parse_content_page(html, context=f"node_id={source_nid} url={source_url}")
         except Exception as e:
-            logger.error(f"解析失败 node={source_nid} url={source_url}: {e}")
+            logger.error(f"下载失败 node={source_nid} ({node.title}): {e}")
             node.status = NodeStatus.FAILED
             node.failed_items = 1
             self._release_session(cgi_path, hs)
@@ -1227,6 +1314,9 @@ class HanchiAdapter(BaseSiteAdapter):
             node.total_items = 1
             node.local_path = filename
         else:
+            snippet = re.sub(r"<[^>]+>|\s+", " ", html)[:120]
+            logger.warning(
+                f"章节无正文 node={source_nid} ({node.title}): {snippet}")
             node.status = NodeStatus.FAILED
             node.failed_items = 1
 
